@@ -114,9 +114,12 @@ function enviarRecordatorios() {
   return r;
 }
 
-/** Te manda a ti (la cuenta dueña del script) un ejemplo de cada correo. No toca Supabase. */
+/** Manda un ejemplo de cada correo. No toca Supabase.
+ *  Va a la propiedad CORREO_PRUEBA si existe (por ejemplo tu Gmail personal); si no, a la cuenta dueña del script. */
 function probarCorreo() {
-  var yo = Session.getEffectiveUser().getEmail();
+  var otro = String(PropertiesService.getScriptProperties().getProperty("CORREO_PRUEBA") || "").trim();
+  var yo = otro || Session.getEffectiveUser().getEmail();
+  Logger.log("Cupo de Gmail disponible hoy antes de enviar: " + MailApp.getRemainingDailyQuota() + ".");
   var ej = correosDeEjemplo_();
   [ej.alumno, ej.profe].forEach(function (m) {
     var copia = {};

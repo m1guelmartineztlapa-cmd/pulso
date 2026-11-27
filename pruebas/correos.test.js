@@ -177,6 +177,8 @@ console.log("Pruebas manuales y disparador");
   var g = caja(), n = g.probarCorreo(), s = g.__s;
   prueba("probarCorreo manda 2 ejemplos a la cuenta dueña", n === 2 && s.enviados.length === 2 && s.enviados.every(function (m) { return m.to === "pulso.avisos@ejemplo.com" && /^\[Prueba\]/.test(m.subject) && !m.replyTo; }), s.enviados.map(function (m) { return m.to + " " + m.subject; }));
   prueba("probarCorreo no toca Supabase", s.llamadas.length === 0);
+  var go = caja({ props: { CORREO_PRUEBA: " otra@ejemplo.com " } }); go.probarCorreo();
+  prueba("con CORREO_PRUEBA manda a ese correo", go.__s.enviados.length === 2 && go.__s.enviados.every(function (m) { return m.to === "otra@ejemplo.com"; }), go.__s.enviados.map(function (m) { return m.to; }));
   var gc = caja({ respuesta: JSON.stringify({ hoy: HOY, alumnos: [A1, A2], profes: [P1] }) }), rc = gc.probarConexion();
   prueba("probarConexion cuenta sin mandar ni marcar", rc.alumnos === 2 && rc.profes === 1 && gc.__s.enviados.length === 0 && marcados(gc.__s).length === 0, rc);
   var gd = caja(); gd.instalarDisparador(); var d = gd.__s.disparadores[0];
