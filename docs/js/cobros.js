@@ -49,14 +49,17 @@
     return mesN(inicioISO, Math.max(0, k));
   }
   /* Al poner (o cambiar) la fecha de inicio:
-     - yaPago = false → como siempre: el primer vencimiento hoy o después.
+     - yaPago = false y el inicio es hoy o antes → el pago de este periodo queda pendiente:
+       el próximo es el último vencimiento (hoy o antes), así que sale vencido si ya pasó.
+     - yaPago = false y el inicio es futuro → el propio inicio.
      - yaPago = true y el inicio es hoy o antes → el pago de este periodo ya está hecho:
        se registra el último vencimiento (hoy o antes) como pagado y el próximo es el
        siguiente vencimiento ESTRICTAMENTE después de hoy. */
   function primerCobro(inicioISO, hoyISO, yaPago) {
     if (!valida(inicioISO)) return { proximo: null, periodoPagado: null };
-    if (yaPago && inicioISO.slice(0, 10) <= hoyISO) {
-      return { proximo: siguienteVencimiento(inicioISO, sumarDias(hoyISO, 1)), periodoPagado: ultimoVencimiento(inicioISO, hoyISO) };
+    if (inicioISO.slice(0, 10) <= hoyISO) {
+      if (yaPago) return { proximo: siguienteVencimiento(inicioISO, sumarDias(hoyISO, 1)), periodoPagado: ultimoVencimiento(inicioISO, hoyISO) };
+      return { proximo: ultimoVencimiento(inicioISO, hoyISO), periodoPagado: null };
     }
     return { proximo: siguienteVencimiento(inicioISO, hoyISO), periodoPagado: null };
   }

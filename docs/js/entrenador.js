@@ -240,6 +240,12 @@
 
   function hojaCliente(c) {
     c = c || {};
+    // Al reactivar a un pausado con cobro: elegir desde cuándo vuelve a pagar (si no, saldría vencido de los meses en pausa)
+    var hoyC = DB.hoyISO(), proxC = c.cobro_proximo ? String(c.cobro_proximo).slice(0, 10) : null;
+    var reactivable = !!(c.id && c.activo === false && c.cobro_inicio);
+    var vuelveVal = proxC && proxC >= hoyC ? proxC : hoyC;
+    var vuelveTxt = proxC && proxC < hoyC ? "Antes de pausarlo le tocaba pagar el " + K.fechaMedia(proxC, hoyC) + ". Desde la fecha que elijas se le cobra cada mes ese mismo día." :
+      "Desde esa fecha se le cobra cada mes ese mismo día.";
     UI.hoja(c.id ? "Editar cliente" : "Nuevo cliente", '<div class="form">' +
       '<div class="campo"><label>Nombre</label><input class="entrada" id="cNombre" value="' + esc(c.nombre || "") + '" placeholder="Nombre y apellido"></div>' +
       '<div class="campo"><label>Teléfono (para WhatsApp)</label><input class="entrada" id="cTel" type="tel" value="' + esc(c.telefono || "") + '" placeholder="81 1234 5678"></div>' +
@@ -247,13 +253,23 @@
       '<div class="campo"><label>Objetivo</label><input class="entrada" id="cObj" value="' + esc(c.objetivo || "") + '" placeholder="Ganar fuerza, bajar de peso…"></div>' +
       '<div class="campo"><label>Notas privadas</label><textarea class="entrada" id="cNotas" placeholder="Lesiones, horarios, lo que necesites recordar">' + esc(c.notas || "") + "</textarea></div>" +
       (c.id ? '<label class="item" style="padding:6px 4px"><span class="txt"><div class="t1">Cliente activo</div><div class="t2">Si lo pausas, deja de contar como activo</div></span><input type="checkbox" id="cActivo" ' + (c.activo ? "checked" : "") + ' style="width:22px;height:22px"></label>' : "") +
+      (reactivable ? '<div class="campo" id="cVuelveFila" hidden><label>Vuelve a pagar el</label><input class="entrada" id="cVuelve" type="date" value="' + esc(vuelveVal) + '"></div>' +
+        '<p class="ayuda" id="cVuelveTxt" hidden style="margin-top:-6px">' + esc(vuelveTxt) + "</p>" : "") +
       '<button class="btn" id="cGuardar">' + (c.id ? "Guardar cambios" : "Crear cliente") + "</button>" +
       (c.id ? '<button class="btn peligro" id="cBorrar">' + ico("basura") + "Eliminar cliente</button>" : "") + "</div>", function (h, cerrar) {
+      var act = h.querySelector("#cActivo");
+      if (reactivable) act.addEventListener("change", function () { h.querySelector("#cVuelveFila").hidden = h.querySelector("#cVuelveTxt").hidden = !act.checked; });
       h.querySelector("#cGuardar").onclick = async function () {
         var datos = { nombre: h.querySelector("#cNombre").value.trim(), telefono: h.querySelector("#cTel").value.trim(), email: h.querySelector("#cEmail").value.trim(),
           objetivo: h.querySelector("#cObj").value.trim(), notas: h.querySelector("#cNotas").value.trim() };
         if (!datos.nombre) return UI.aviso("Escribe el nombre", true);
-        if (c.id) datos.activo = h.querySelector("#cActivo").checked;
+        if (c.id) datos.activo = act.checked;
+        if (reactivable && act.checked) {
+          var vu = h.querySelector("#cVuelve").value;
+          if (!vu) return UI.aviso("Elige desde cuándo vuelve a pagar", true);
+          // Nueva fecha = nuevo día de cobro; si es la misma que ya tenía, su cobro sigue igual
+          if (vu !== proxC) { datos.cobro_inicio = vu; datos.cobro_proximo = vu; datos.pago_avisado = null; }
+        }
         try {
           var g = c.id ? await DB.upd("clientes", c.id, datos) : await DB.ins("clientes", Object.assign({ entrenador_id: eid() }, datos));
           cerrar(); UI.aviso(c.id ? "Guardado ✓" : "Cliente creado ✓");
@@ -687,7 +703,7 @@
     var pagos = await DB.sel("pagos", { cliente_id: c.id }, { orden: "periodo", desc: true, limite: 6 }).catch(function () { return []; });
     var html = '<div class="titulo-sec"><h2>Mensualidad</h2>' + (c.cobro_inicio ? '<button id="kEditar">Editar</button>' : "") + "</div>";
     if (e.estado === "inactivo") {
-      html += '<div class="tarjeta"><p>' + esc(primerNombre(c)) + " está pausado: no se le cobra ni se le manda recordatorio. Al reactivarlo, su cobro sigue donde estaba.</p></div>";
+      html += '<div class="tarjeta"><p>' + esc(primerNombre(c)) + " está pausado: no se le cobra ni se le manda recordatorio. Al reactivarlo, eliges desde cuándo vuelve a pagar.</p></div>";
     } else if (e.estado === "sin") {
       html += '<div class="tarjeta"><p>No tiene cobro configurado. Ponle fecha de inicio y monto para llevar sus pagos y recordarle a tiempo.</p><button class="btn vidrio" id="kConfig" style="margin-top:12px">' + ico("calendario") + "Configurar cobro</button></div>";
     } else {

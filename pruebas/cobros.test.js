@@ -37,7 +37,10 @@ igual(C.primerCobro("2026-11-17", H, true), { proximo: "2026-12-17", periodoPaga
 igual(C.primerCobro("2026-11-27", H, false), { proximo: "2026-11-27", periodoPagado: null }, "inicio hoy sin marcar → vence hoy (pendiente)");
 igual(C.estadoCobro({ activo: true, cobro_inicio: "2026-11-27", cobro_proximo: C.primerCobro("2026-11-27", H, false).proximo }, H).estado, "por_vencer", "sin marcar queda por vencer (hoy)");
 igual(C.estadoCobro({ activo: true, cobro_inicio: "2026-11-27", cobro_proximo: C.primerCobro("2026-11-27", H, true).proximo }, H).estado, "al_corriente", "marcado queda al corriente");
-igual(C.primerCobro("2026-11-17", H, false), { proximo: "2026-12-17", periodoPagado: null }, "inicio pasado sin marcar → como antes (primer vencimiento desde hoy), sin pago");
+igual(C.primerCobro("2026-11-17", H, false), { proximo: "2026-11-17", periodoPagado: null }, "inicio pasado sin marcar → queda pendiente el pago del 17 nov");
+igual(C.estadoCobro({ activo: true, cobro_inicio: "2026-11-17", cobro_proximo: C.primerCobro("2026-11-17", H, false).proximo }, H).estado, "vencido", "inicio pasado sin marcar → sale vencido");
+igual(C.primerCobro("2024-05-31", H, false), { proximo: "2026-10-31", periodoPagado: null }, "inicio de hace años sin marcar → solo el último mes queda pendiente (31 oct)");
+igual(C.primerCobro("2026-12-05", H, false), { proximo: "2026-12-05", periodoPagado: null }, "inicio futuro sin marcar → el propio inicio");
 igual(C.primerCobro("2026-12-05", H, true), { proximo: "2026-12-05", periodoPagado: null }, "inicio en el futuro → la casilla no aplica");
 igual(C.primerCobro("2026-01-31", "2026-02-28", true), { proximo: "2026-03-31", periodoPagado: "2026-02-28" }, "día 31 en febrero: paga el 28 feb y sigue el 31 mar");
 igual(C.primerCobro("2026-12-15", "2027-01-20", true), { proximo: "2027-02-15", periodoPagado: "2027-01-15" }, "cruce de año: paga el 15 ene y sigue el 15 feb");
