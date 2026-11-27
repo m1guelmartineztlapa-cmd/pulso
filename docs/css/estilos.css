@@ -979,3 +979,42 @@ input.switch:checked::after{transform:translateX(20px)}
 .res-periodo button{white-space:nowrap;font-size:13.5px}
 [data-ses]{cursor:pointer}
 [data-ses] .chev{margin-left:2px}
+/* ── Cobro de mensualidades ── */
+.tag.cob-mal{background:color-mix(in srgb,var(--malo) 18%,transparent);color:var(--malo)}
+.tag.cob-pronto{background:color-mix(in srgb,var(--ambar) 18%,transparent);color:var(--ambar)}
+.tag.cob-conf{background:color-mix(in srgb,var(--brand) 24%,transparent);color:var(--brand-2)}
+.tag.cob-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.cob-fila{gap:10px}
+.cob-fila .btn.chico{flex:none;height:36px;padding:0 14px;font-size:14px}
+.cob-wa{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.cob-wa svg{width:19px;height:19px}
+.cob-ico{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.cob-acceso{font-size:19px;font-weight:800;color:#fff;text-decoration:none;margin-right:8px}
+.sub-pag{margin:4px 0 0;color:var(--suave);font-size:14.5px}
+.cob-totales{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cob-totales .tarjeta{margin:0;padding:14px 16px}
+.cob-totales small{display:block;color:var(--suave);font-size:12.5px;font-weight:600}
+.cob-totales b{display:block;font-size:22px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+.cob-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.cob-cab h3{margin:4px 0 2px}
+.cob-cab p{margin:0}
+.cob-nota{margin:10px 0 0;font-size:13.5px;color:var(--brand-2);font-weight:600}
+.cob-nota.gris{color:var(--suave);font-weight:500}
+.cob-ficha .fila-btns .btn svg{width:18px;height:18px}
+.cob-alumno .lbl{margin-bottom:6px}
+.cob-alumno .cob-frase{margin:0;color:#fff;font-weight:600}
+.cob-alumno.vencida{border-color:color-mix(in srgb,var(--ambar) 35%,transparent)}
+.cob-datos{margin:8px 0 0;font-size:14px;color:var(--suave);white-space:pre-wrap;overflow-wrap:anywhere}
+.cob-alumno .btn{margin-top:12px}
+.cob-espera{display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:14px;font-weight:600;color:var(--ok)}
+.cob-espera svg{width:16px;height:16px;flex:none}
+.cob-frase{line-height:1.4}
+.datos.dos{grid-template-columns:1fr 1fr}
+.dato .v.cob-v{font-size:20px}
+.aviso.con-accion{pointer-events:auto}
+.aviso-accion{flex:none;margin-left:4px;background:none;border:0;color:var(--brand-2);font-weight:800;font-size:14.5px;cursor:pointer;padding:4px 2px}
+.cob-fila .t2{white-space:normal;line-height:1.3}
+.cob-hist .t2{white-space:normal;line-height:1.3}
+.aviso.con-accion{white-space:nowrap;max-width:calc(100vw - 24px)}
+.cob-cab .tag{flex:none;white-space:nowrap}
+.tarjeta .cob-espera,.hoja .cob-espera{color:var(--ok)}

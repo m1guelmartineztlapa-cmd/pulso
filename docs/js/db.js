@@ -52,7 +52,7 @@
       },
       uno: async function (tabla, filtro) { var f = await this.sel(tabla, filtro, { limite: 1 }); return f[0] || null; },
       ins: async function (tabla, fila) {
-        if (window.__suplanta && ["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim"].indexOf(tabla) >= 0 && !fila.entrenador_id) fila = Object.assign({ entrenador_id: window.__suplanta }, fila);
+        if (window.__suplanta && ["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim", "pagos"].indexOf(tabla) >= 0 && !fila.entrenador_id) fila = Object.assign({ entrenador_id: window.__suplanta }, fila);
         return r(await sb.from(tabla).insert(fila).select().single());
       },
       upd: async function (tabla, id, cambios) { return r(await sb.from(tabla).update(cambios).eq("id", id).select().single()); },
@@ -96,7 +96,26 @@
   var LLAVE = "pulso_demo_v1";
   var ENT = "00000000-0000-4000-8000-000000000001";
   var USR_CLI = "00000000-0000-4000-8000-000000000002";
-  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim"];
+  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos"];
+
+  /* Mensualidades de ejemplo: Ana vence en 3 días ($600, con 2 pagos anteriores),
+     Carlos venció hace 4 días (sin monto) y Sofía no tiene fecha. */
+  function mesAntes(iso, n) { var p = iso.split("-").map(Number), t = p[1] - 1 - n, a = p[0] + Math.floor(t / 12), m = (t % 12 + 12) % 12; return a + "-" + String(m + 1).padStart(2, "0") + "-" + String(Math.min(p[2], new Date(a, m + 1, 0).getDate())).padStart(2, "0"); }
+  function semillaCobros(t) {
+    var ana = t.clientes.find(function (c) { return c.codigo === "demo01"; }), car = t.clientes.find(function (c) { return c.codigo === "demo02"; });
+    var ahora = new Date().toISOString();
+    if (ana && ana.cobro_inicio === undefined) {
+      var pA = hoyISO(new Date(Date.now() + 3 * 864e5));
+      Object.assign(ana, { cobro_inicio: mesAntes(pA, 3), cobro_monto: 600, cobro_proximo: pA, pago_avisado: null });
+      [2, 1].forEach(function (n) { var per = mesAntes(pA, n); t.pagos.push({ id: uuid(), entrenador_id: ENT, cliente_id: ana.id, periodo: per, monto: 600, pagado_el: per, creado: ahora }); });
+    }
+    if (car && car.cobro_inicio === undefined) {
+      var pC = hoyISO(new Date(Date.now() - 4 * 864e5));
+      Object.assign(car, { cobro_inicio: mesAntes(pC, 1), cobro_monto: null, cobro_proximo: pC, pago_avisado: null });
+    }
+    var e = t.entrenadores.find(function (x) { return x.id === ENT; });
+    if (e && e.datos_pago === undefined) e.datos_pago = "Transferencia a la cuenta 1234 5678 9012 3456 (Banco Ejemplo) o efectivo en el gimnasio.";
+  }
 
   function semilla() {
     var t = {}; TABLAS.forEach(function (k) { t[k] = []; });
@@ -142,6 +161,7 @@
     }
     t.medidas.push({ id: uuid(), entrenador_id: ENT, cliente_id: c1.id, fecha: hoyISO(new Date(Date.now() - 20 * 864e5)), peso: 64, cintura: 74, cadera: 98, pecho: 88, brazo: 28, pierna: 55, grasa: 26, foto_path: null, nota: "", creado: ahora },
       { id: uuid(), entrenador_id: ENT, cliente_id: c1.id, fecha: hoyISO(), peso: 62.5, cintura: 71, cadera: 97, pecho: 88, brazo: 28.5, pierna: 55.5, grasa: 24, foto_path: null, nota: "", creado: ahora });
+    semillaCobros(t);
     return { tablas: t, usuario: null, archivos: {} };
   }
 
@@ -149,7 +169,9 @@
     var est;
     try { est = JSON.parse(localStorage.getItem(LLAVE)); } catch (e) { est = null; }
     if (!est || !est.tablas) est = semilla();
+    var sinPagos = !est.tablas.pagos;
     TABLAS.forEach(function (t) { if (!est.tablas[t]) est.tablas[t] = []; });
+    if (sinPagos) semillaCobros(est.tablas); // demo guardado de una versión anterior: le agrega los cobros de ejemplo
     function guardar() { try { localStorage.setItem(LLAVE, JSON.stringify(est)); } catch (e) { /* sin espacio: seguimos en memoria */ } }
     guardar();
     function coincide(f, filtro) {
@@ -159,6 +181,17 @@
         return f[k] === v;
       });
     }
+    // Prueba: localStorage "pulso_simular_sin_pagos" = "1" hace que el demo se comporte como una base
+    // donde todavía no se corrió supabase/pagos.sql (la tabla pagos y las columnas de cobro no existen).
+    var CAMPOS_COBRO = ["cobro_inicio", "cobro_monto", "cobro_proximo", "pago_avisado", "datos_pago"];
+    function sinSQL() { try { return localStorage.getItem("pulso_simular_sin_pagos") === "1"; } catch (e) { return false; } }
+    function revisarSQL(tabla, cambios) {
+      if (!sinSQL()) return;
+      if (tabla === "pagos") throw new Error('relation "public.pagos" does not exist');
+      var k = Object.keys(cambios || {}).find(function (x) { return CAMPOS_COBRO.indexOf(x) >= 0; });
+      if (k) throw new Error("Could not find the '" + k + "' column of '" + tabla + "' in the schema cache");
+    }
+    function quitarCobro(filas) { if (sinSQL()) filas.forEach(function (f) { CAMPOS_COBRO.forEach(function (k) { delete f[k]; }); }); return filas; }
     var USUARIOS = { "entrenador@demo": { id: ENT, email: "entrenador@demo" }, "cliente@demo": { id: USR_CLI, email: "cliente@demo" } };
     var oyentes = [];
     function avisar(ev) { oyentes.forEach(function (fn) { fn(ev); }); }
@@ -181,21 +214,24 @@
       reiniciar: function () { est = semilla(); guardar(); },
       sel: async function (tabla, filtro, o) {
         o = o || {};
+        revisarSQL(tabla, filtro);
         var filas = est.tablas[tabla].filter(function (f) { return coincide(f, filtro); });
         if (o.desde) filas = filas.filter(function (f) { return f[o.desde[0]] >= o.desde[1]; });
         filas = ordenar(filas, o);
         if (o.limite) filas = filas.slice(0, o.limite);
-        return JSON.parse(JSON.stringify(filas));
+        return quitarCobro(JSON.parse(JSON.stringify(filas)));
       },
       uno: async function (tabla, filtro) { var f = await this.sel(tabla, filtro, { limite: 1 }); return f[0] || null; },
       miCliente: async function (uid) { return await this.uno("clientes", { user_id: uid }); },
       cambiarMiFoto: async function (ruta) { var c = await this.uno("clientes", { user_id: est.usuario.id }); if (c) await this.upd("clientes", c.id, { foto_path: ruta }); },
       ins: async function (tabla, fila) {
+        revisarSQL(tabla, fila);
         var ahora = new Date().toISOString();
         var n = Object.assign({ id: uuid(), creado: ahora }, fila);
         var uid = est.usuario && est.usuario.id;
         if (tabla === "entrenadores") n.id = fila.id || uid;
-        if (["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim"].indexOf(tabla) >= 0 && !n.entrenador_id) n.entrenador_id = uid;
+        if (["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim", "pagos"].indexOf(tabla) >= 0 && !n.entrenador_id) n.entrenador_id = uid;
+        if (tabla === "pagos" && !n.pagado_el) n.pagado_el = hoyISO();
         if (tabla === "planes_alim") n.actualizado = ahora;
         if (tabla === "clientes") { if (!n.codigo) n.codigo = Math.random().toString(16).slice(2, 14); if (n.activo === undefined) n.activo = true; if (n.user_id === undefined) n.user_id = null; }
         if (tabla === "rutinas") { n.actualizado = ahora; if (!n.bloques) n.bloques = []; }
@@ -204,13 +240,15 @@
         est.tablas[tabla].push(n); guardar(); return JSON.parse(JSON.stringify(n));
       },
       upd: async function (tabla, id, cambios) {
+        revisarSQL(tabla, cambios);
         var f = est.tablas[tabla].find(function (x) { return x.id === id; });
         if (!f) throw new Error("No encontrado");
-        Object.assign(f, cambios); guardar(); return JSON.parse(JSON.stringify(f));
+        Object.assign(f, cambios); guardar(); return quitarCobro([JSON.parse(JSON.stringify(f))])[0];
       },
       del: async function (tabla, id) {
+        revisarSQL(tabla);
         est.tablas[tabla] = est.tablas[tabla].filter(function (x) { return x.id !== id; });
-        if (tabla === "clientes") ["asignaciones", "sesiones", "medidas"].forEach(function (t) { est.tablas[t] = est.tablas[t].filter(function (x) { return x.cliente_id !== id; }); });
+        if (tabla === "clientes") ["asignaciones", "sesiones", "medidas", "pagos"].forEach(function (t) { est.tablas[t] = est.tablas[t].filter(function (x) { return x.cliente_id !== id; }); });
         if (tabla === "rutinas") est.tablas.asignaciones = est.tablas.asignaciones.filter(function (x) { return x.rutina_id !== id; });
         guardar();
       },
@@ -225,6 +263,12 @@
           var cl = est.tablas.clientes.find(function (x) { return x.codigo === args.p_codigo; });
           if (!cl || (cl.user_id && cl.user_id !== est.usuario.id)) throw new Error("Invitación no válida o ya usada");
           cl.user_id = est.usuario.id; guardar(); return cl.id;
+        }
+        if (nombre === "avisar_pago") {
+          if (sinSQL()) throw new Error("Could not find the function public.avisar_pago without parameters in the schema cache");
+          var yo = est.usuario && est.tablas.clientes.find(function (x) { return x.user_id === est.usuario.id; });
+          if (yo && yo.cobro_proximo) { yo.pago_avisado = new Date().toISOString(); guardar(); }
+          return null;
         }
         throw new Error("Función desconocida: " + nombre);
       },
@@ -243,4 +287,11 @@
   window.DB = real ? motorSupabase() : motorDemo();
   window.DB.uuid = uuid;
   window.DB.hoyISO = hoyISO;
+  // ¿Ya existe lo de supabase/pagos.sql? Si no, las secciones de cobro se esconden (sin errores).
+  var cobrosOk = null;
+  window.DB.cobrosListos = async function () {
+    if (cobrosOk !== null) return cobrosOk;
+    try { await window.DB.sel("pagos", {}, { limite: 1, campos: "id" }); cobrosOk = true; } catch (e) { cobrosOk = false; }
+    return cobrosOk;
+  };
 })();

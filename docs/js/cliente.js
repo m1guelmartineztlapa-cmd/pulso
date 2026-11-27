@@ -111,6 +111,10 @@
       html += '<div class="tarjeta entreno-hoy"><div class="lbl">Bienvenido</div><h2>Todo listo</h2><p>Tu entrenador aún no te asigna rutinas. En cuanto lo haga, aparecerán aquí.</p></div>';
     }
 
+    // Mensualidad: desde 5 días antes y mientras siga vencida
+    var ecH = window.COBROS.estadoCobro(cli(), hoyISO);
+    if (ecH.estado === "por_vencer" || ecH.estado === "vencido" || ecH.estado === "por_confirmar") html += tarjetaCobro(ecH);
+
     // Tu día: lista de pendientes
     function tarea(ok, icono, t1, t2, href, cls) {
       return '<a class="item tarea ' + (cls || "") + (ok ? " ok" : "") + '" href="' + href + '"><span class="ico">' + (ok ? ico("check") : icono) + '</span><span class="txt"><div class="t1">' + t1 + '</div><div class="t2">' + t2 + '</div></span><span class="chev">' + ico("der") + "</span></a>";
@@ -151,9 +155,56 @@
     html += "</div>";
     app().innerHTML = html;
     UI.cargarFotos(app());
+    enlazarCobro();
     var tb = UI.$(".tarea.t-bien");
     if (tb && !(al && al.sentir)) tb.addEventListener("click", function () { try { sessionStorage.setItem("pulso_abrir_sentir", "1"); } catch (e) {} });
   };
+
+  /* ───────── Mensualidad del alumno (solo lectura; «Ya pagué» avisa al profe) ───────── */
+  function frasePago(ec) {
+    var K = window.COBROS, hoy = DB.hoyISO(), m = ec.monto ? " de " + K.textoMonto(ec.monto) : "";
+    if (ec.dias < 0) return "Tu mensualidad" + m + " venció el " + K.fechaLarga(ec.proximo, hoy);
+    if (ec.dias === 0) return "Tu mensualidad" + m + " vence hoy, " + K.fechaLarga(ec.proximo, hoy);
+    return "Tu mensualidad" + m + " vence el " + K.fechaLarga(ec.proximo, hoy);
+  }
+  function tarjetaCobro(ec) {
+    var dp = ent().datos_pago;
+    return '<div class="tarjeta cob-alumno' + (ec.estado === "vencido" ? " vencida" : "") + '" id="cobroHoy"><div class="lbl">Mensualidad</div><p class="cob-frase">' + esc(frasePago(ec)) + ".</p>" +
+      (dp ? '<p class="cob-datos">' + esc(dp) + "</p>" : "") +
+      (ec.estado === "por_confirmar" ? '<p class="cob-espera">' + ico("check") + "Avisaste a tu profe · esperando confirmación</p>" :
+        '<button class="btn chico vidrio" id="yaPague">Ya pagué, avisar a mi profe</button>') + "</div>";
+  }
+  function enlazarCobro() {
+    var b = UI.$("#yaPague"); if (!b) return;
+    b.onclick = async function () {
+      b.disabled = true;
+      try {
+        await DB.rpc("avisar_pago", {});
+        A().cli.pago_avisado = new Date().toISOString();
+        var t = UI.$("#cobroHoy"); if (t) t.outerHTML = tarjetaCobro(window.COBROS.estadoCobro(cli(), DB.hoyISO()));
+        UI.aviso("Le avisamos a tu profe ✓");
+      } catch (e) { UI.error(e); b.disabled = false; }
+    };
+  }
+  function hojaMensualidad() {
+    var K = window.COBROS, hoy = DB.hoyISO(), c = cli(), ec = K.estadoCobro(c, hoy), dp = ent().datos_pago;
+    var nombreProfe = (ent().nombre || "tu profe").split(" ")[0];
+    UI.hoja("Mi mensualidad", '<div class="datos dos"><div class="dato"><div class="v cob-v">' + esc(K.fechaCorta(ec.proximo, hoy)) + '</div><div class="l">Próximo pago</div></div>' +
+      '<div class="dato"><div class="v cob-v">' + (ec.monto ? esc(K.textoMonto(ec.monto)) : "–") + '</div><div class="l">Al mes</div></div></div>' +
+      '<p class="cob-frase" style="margin:12px 4px 0">' + esc(frasePago(ec)) + ".</p>" +
+      (ec.estado === "por_confirmar" ? '<p class="cob-espera" style="margin:8px 4px 0">' + ico("check") + "Avisaste a tu profe · esperando confirmación</p>" : "") +
+      '<div class="lbl grupo" style="margin-top:16px">Datos para pagar</div><div class="tarjeta"><p class="cob-datos" style="margin:0">' + (dp ? esc(dp) : "Tu profe todavía no agrega sus datos para pagar.") + "</p></div>" +
+      '<div class="lbl grupo" style="margin-top:16px">Mis pagos</div><div class="tarjeta sin-relleno"><div class="lista" id="misPagos"><div class="vacio" style="padding:12px">Cargando…</div></div></div>' +
+      '<p class="ayuda" style="margin-top:12px">' + esc(nombreProfe) + " registra tus pagos. Si ves algo que no cuadra, platícalo con " + esc(nombreProfe) + ".</p>", function (h) {
+      DB.sel("pagos", { cliente_id: c.id }, { orden: "periodo", desc: true, limite: 12 }).catch(function () { return []; }).then(function (ps) {
+        var l = h.querySelector("#misPagos"); if (!l) return;
+        l.innerHTML = ps.length ? ps.map(function (p) {
+          return '<div class="item"><span class="ico">' + ico("check") + '</span><span class="txt"><div class="t1">Mensualidad del ' + esc(K.fechaCorta(p.periodo, hoy)) + '</div><div class="t2">Pagada el ' + esc(K.fechaCorta(p.pagado_el, hoy)) + "</div></span>" +
+            (Number(p.monto) > 0 ? '<span class="der">' + esc(K.textoMonto(p.monto)) + "</span>" : "") + "</div>";
+        }).join("") : '<div class="vacio" style="padding:12px">Aún no hay pagos registrados.</div>';
+      });
+    });
+  }
 
   /* ───────── Entrenar: plan de la semana, rutinas e historial ───────── */
   V.entrenos = async function () {
@@ -509,7 +560,7 @@
   /* ───────── Perfil (agrupado como Ajustes de iPhone) ───────── */
   V.perfil = async function () {
     UI.tabbar(TABS, "perfil");
-    var c = cli(), e = ent();
+    var c = cli(), e = ent(), ecP = window.COBROS.estadoCobro(c, DB.hoyISO());
     function fila(id, icono, t1, t2, extra) {
       return '<' + (extra && extra.href ? 'a href="' + extra.href + '"' + (extra.fuera ? ' target="_blank" rel="noopener"' : "") : 'div') + ' class="item"' + (id ? ' id="' + id + '"' : "") + '><span class="ico">' + icono + '</span><span class="txt"><div class="t1">' + t1 + "</div>" +
         (t2 ? '<div class="t2">' + t2 + "</div>" : "") + "</span>" + (extra && extra.sinFlecha ? "" : '<span class="chev">' + ico("der") + "</span>") + "</" + (extra && extra.href ? "a" : "div") + ">";
@@ -521,7 +572,8 @@
       '<div class="lbl grupo">Mi entrenador</div><div class="tarjeta sin-relleno"><div class="lista">' +
       '<div class="item"><span class="ico cuadro" style="overflow:hidden">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.marca || "P"))) + '</span><span class="txt"><div class="t1">' + esc(e.marca || "Tu entrenador") +
       '</div><div class="t2">' + esc(e.nombre || "") + "</div></span></div>" +
-      fila("objetivo", ico("estrella"), "Mi objetivo", c.objetivo ? esc(c.objetivo) : "Aún sin definir") + "</div></div>" +
+      fila("objetivo", ico("estrella"), "Mi objetivo", c.objetivo ? esc(c.objetivo) : "Aún sin definir") +
+      (ecP.proximo ? fila("mensualidad", ico("calendario"), "Mi mensualidad", esc("Próximo pago: " + window.COBROS.fechaCorta(ecP.proximo, DB.hoyISO()) + (ecP.estado === "vencido" ? " · vencido" : ecP.estado === "por_confirmar" ? " · por confirmar" : ""))) : "") + "</div></div>" +
       '<div class="lbl grupo">Mi actividad</div><div class="tarjeta sin-relleno"><div class="lista">' +
       fila("", ico("pesa"), "Entrenamientos e historial", "", { href: "#/entrenos" }) +
       fila("", '<span style="font-size:18px">🥗</span>', "Alimentación", "", { href: "#/comida" }) +
@@ -554,6 +606,7 @@
         };
       });
     };
+    var bm = UI.$("#mensualidad"); if (bm) bm.onclick = hojaMensualidad;
     UI.$("#instalar").onclick = function () {
       UI.hoja("Instalar la app", '<div class="lista" style="margin:0 -18px"><div class="item"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">iPhone</div><div class="t2" style="white-space:normal">En Safari, toca Compartir y luego «Agregar a pantalla de inicio».</div></span></div>' +
         '<div class="item"><span class="ico">' + ico("puntos") + '</span><span class="txt"><div class="t1">Android</div><div class="t2" style="white-space:normal">En Chrome, abre el menú ⋮ y toca «Instalar app».</div></span></div></div>');

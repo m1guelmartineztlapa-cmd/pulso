@@ -45,7 +45,8 @@
     UI.tabbar(TABS, "inicio");
     app().innerHTML = UI.cargando();
     var hoyISO = DB.hoyISO();
-    var r = await Promise.all([cargarTodo(), DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; })]);
+    var r = await Promise.all([cargarTodo(), DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; }), DB.cobrosListos()]);
+    var cobrosOk = r[2];
     var d = r[0], checkins = r[1].filter(function (x) { return x.sentir && Object.keys(x.sentir).length; });
     var activos = d.clientes.filter(function (c) { return c.activo; });
     var porIdCli = {}; d.clientes.forEach(function (c) { porIdCli[c.id] = c; });
@@ -82,6 +83,12 @@
         var h = hech[i], k = p ? Math.min(1, h / p) : 0, cls = i === hoyIdx ? "hoy" : i > hoyIdx ? "fut" : (p && h >= p ? "ok" : p ? "falta" : "");
         return '<div class="' + cls + '" title="' + DLc[i] + ": " + h + " de " + p + '"><span class="scd-barra"><i style="height:' + Math.round(k * 100) + '%"></i></span><b>' + (p || h ? h + "/" + p : "–") + "</b><small>" + Lt[i] + "</small></div>";
       }).join("") + "</div></div>";
+
+    // Cobros: solo vencidos, por confirmar y por vencer (los 5 días previos)
+    var cobs = cobrosOk ? activos.map(function (c) { return { c: c, e: K.estadoCobro(c, hoyISO) }; }).filter(function (x) { return porCobrar(x.e); }).sort(ordenCobro) : [];
+    if (cobs.length) html += '<div class="titulo-sec"><h2>Cobros</h2><a href="#/cobros">Ver todos</a></div><div class="tarjeta sin-relleno"><div class="lista" id="cobrosIni">' +
+      cobs.slice(0, 6).map(function (x) { return filaCobro(x, true); }).join("") + "</div>" +
+      (cobs.length > 6 ? '<a class="item" href="#/cobros"><span class="txt"><div class="t2">Y ' + (cobs.length - 6) + ' más</div></span><span class="chev">' + ico("der") + "</span></a>" : "") + "</div>";
 
     // Necesitan atención (con el motivo)
     var hoyMs = new Date(hoyISO + "T12:00:00").getTime();
@@ -147,6 +154,7 @@
     html += "</div>";
     app().innerHTML = html;
     UI.cargarFotos(app());
+    if (cobs.length) enlazarFilasCobro(UI.$("#cobrosIni"), cobs, function (c) { try { sessionStorage.setItem("pulso_ficha_panel", "resumen"); } catch (e) {} A().ir("cliente/" + c.id); });
     UI.$("#crear").onclick = function () {
       UI.hoja("Crear", '<div class="lista" style="margin:0 -18px">' +
         '<button class="item fila-btn" data-c="cliente"><span class="ico c-racha-bg">' + ico("persona") + '</span><span class="txt"><div class="t1">Nuevo cliente</div><div class="t2">Dalo de alta y mándale su enlace</div></span></button>' +
@@ -193,7 +201,7 @@
     var activos = d.clientes.filter(function (c) { return c.activo; }).length;
     UI.badge("clientes", filas.filter(function (x) { return x.est === "atencion"; }).length);
     app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + activos + (activos === 1 ? " cliente activo" : " clientes activos") +
-      '</small><h1>Clientes</h1></div><button class="btn-redondo" id="nuevo" aria-label="Nuevo cliente">' + ico("mas") + "</button></div></section>" +
+      '</small><h1>Clientes</h1></div><a class="btn-redondo cob-acceso" id="irCobros" href="#/cobros/clientes" aria-label="Cobros" title="Cobros" hidden>$</a><button class="btn-redondo" id="nuevo" aria-label="Nuevo cliente">' + ico("mas") + "</button></div></section>" +
       '<div class="contenido"><label class="buscador buscador-c">' + ico("buscar", ' width="19" height="19"') + '<input id="buscar" placeholder="Buscar cliente" autocomplete="off"></label>' +
       '<div class="chips scroll" id="filtros">' + F.map(function (f) {
         var n = f.id === "todos" ? filas.length : filas.filter(function (x) { return x.est === f.id; }).length;
@@ -203,6 +211,8 @@
     var filtro = "todos", busq = q || "";
     UI.$("#buscar").value = busq;
     var TXT = { atencion: "Más de 7 días sin entrenar", aldia: "", sinentrar: "Aún no entra a la app", pausado: "Pausado" };
+    var hoyC = DB.hoyISO();
+    DB.cobrosListos().then(function (si) { var b = UI.$("#irCobros"); if (si && b) b.hidden = false; });
     function lista() {
       var n = UI.normal(busq);
       var fs = filas.filter(function (x) { return (filtro === "todos" || x.est === filtro) && (!n || UI.normal(x.c.nombre + " " + (x.c.email || "")).indexOf(n) >= 0); });
@@ -213,7 +223,7 @@
         var tel = c.telefono ? (function (t) { t = t.replace(/\D/g, ""); return t.length === 10 ? "52" + t : t; })(c.telefono) : "";
         return '<a class="item cli-fila est-' + x.est + '" data-tel="' + esc(tel) + '" href="#/cliente/' + c.id + '"><span style="position:relative;flex:none">' + UI.avatarCli(c) + (x.est === "atencion" ? '<i class="alerta"></i>' : "") + "</span>" +
           '<span class="txt"><div class="t1">' + esc(c.nombre) + '</div><div class="t2">' + esc(t2) + '</div><div class="cli-tags">' +
-          (x.asA.length ? '<span class="tag t-entreno">' + ico("pesa") + x.hechas + "/" + (x.meta || x.asA.length) + "</span>" : "") + (x.dieta ? '<span class="tag t-comida">🥗 Dieta</span>' : "") +
+          (x.asA.length ? '<span class="tag t-entreno">' + ico("pesa") + x.hechas + "/" + (x.meta || x.asA.length) + "</span>" : "") + (x.dieta ? '<span class="tag t-comida">🥗 Dieta</span>' : "") + tagCobro(K.estadoCobro(c, hoyC)) +
           '</div></span><span class="der">' + der + "</span></a>";
       }).join("") : '<div class="vacio">' + ico("clientes") + (d.clientes.length ? "Nadie coincide." : "Aún no tienes clientes. Pulsa + para dar de alta al primero.") + "</div>";
       UI.cargarFotos(UI.$("#lista"));
@@ -376,6 +386,7 @@
           '</div><div class="t2">' + esc(UI.diasTxt(a.dias)) + " · " + n + " ejercicios" + (a.activa ? "" : " · pausada") + '</div></span><span class="chev">' + ico("der") + "</span></div>";
       }).join("") : '<div class="item" id="asignar3"><span class="ico cuadro c-entreno-bg">' + ico("mas") + '</span><span class="txt"><div class="t1">Asignar una rutina</div><div class="t2">Aún no tiene entrenamiento</div></span><span class="chev">' + ico("der") + "</span></div>") +
       '<div class="item" id="progAlim"><span class="ico cuadro c-comida-bg"><span style="font-size:19px">🥗</span></span><span class="txt"><div class="t1">Plan de comida</div><div class="t2" id="progAlimTxt">Cargando…</div></span><span class="chev">' + ico("der") + "</span></div></div></div>";
+    html += '<div id="cobroCli"></div>';
     if (ses[0]) {
       var s0 = ses[0], vol0 = (s0.series || []).reduce(function (t, x) { return t + (Number(x.peso) || 0) * (Number(x.reps) || 0); }, 0);
       html += '<div class="titulo-sec"><h2>Último entrenamiento</h2></div><div class="tarjeta ult-ses" data-ses="' + s0.id + '"><div class="promo"><span class="rut-ico">' + ico("check") + '</span><div style="flex:1;min-width:0"><h3>' + esc(s0.rutina_nombre || "Rutina") +
@@ -449,6 +460,7 @@
       el.onclick = function () { V.hojaSesion(ses.find(function (s) { return s.id === el.dataset.ses; })); };
     });
     pintarSemanaCli(c, asig, rutPorId, ses);
+    pintarCobroCli(c).catch(function () {});
     var nuevo = null; try { nuevo = sessionStorage.getItem("pulso_pasos_nuevo"); } catch (e) {}
     if (nuevo === c.id) { try { sessionStorage.removeItem("pulso_pasos_nuevo"); } catch (e) {} setTimeout(function () { hojaPasos(c, rutinas); }, 350); }
   };
@@ -493,6 +505,166 @@
       UI.$$("[data-m]", h).forEach(function (b) { b.onclick = function () { abrir(P[Number(b.dataset.m)][2]); }; });
       h.querySelector("#mEnviar").onclick = function () { var t = h.querySelector("#mLibre").value.trim(); if (!t) return UI.aviso("Escribe tu mensaje o elige uno de arriba", true); abrir(t); };
     });
+  }
+
+  /* ───────── Mensualidades (cobros) ─────────
+     El profe marca los pagos. «Ya pagué» del alumno solo deja el pago «por confirmar». */
+  var K = window.COBROS;
+  var COB_CLASE = { vencido: "cob-mal", por_confirmar: "cob-conf", por_vencer: "cob-pronto", al_corriente: "cob-ok", sin: "", inactivo: "" };
+  function datosPago() { return (A().ent && A().ent.datos_pago) || ""; }
+  function primerNombre(c) { return String(c.nombre || "").split(" ")[0]; }
+  function tagCobro(e) { var t = K.etiqueta(e); return t ? '<span class="tag ' + COB_CLASE[e.estado] + '">' + esc(t) + "</span>" : ""; }
+  function chipEstado(e) { return '<span class="tag ' + COB_CLASE[e.estado] + '">' + esc(K.NOMBRE[e.estado]) + "</span>"; }
+  function porCobrar(e) { return e.estado === "vencido" || e.estado === "por_confirmar" || e.estado === "por_vencer"; }
+  function ordenCobro(a, b) { return (K.ORDEN[a.e.estado] - K.ORDEN[b.e.estado]) || ((a.e.dias == null ? 1e9 : a.e.dias) - (b.e.dias == null ? 1e9 : b.e.dias)) || a.c.nombre.localeCompare(b.c.nombre); }
+  /* Aviso con botón (para «Deshacer») */
+  var tAvisoAcc;
+  function avisoDeshacer(msg, deshacer) {
+    var a = UI.$("#aviso");
+    a.innerHTML = '<span class="aviso-ico">✓</span><span>' + esc(msg) + '</span><button class="aviso-accion" type="button">Deshacer</button>';
+    a.className = "aviso ver con-accion";
+    clearTimeout(tAvisoAcc); tAvisoAcc = setTimeout(function () { a.className = "aviso"; }, 6000);
+    var b = a.querySelector(".aviso-accion");
+    b.onclick = async function () {
+      clearTimeout(tAvisoAcc); a.className = "aviso"; b.disabled = true;
+      try { await deshacer(); } catch (e) { UI.error(e); }
+    };
+  }
+  /* «Pagado» / «Confirmar»: guarda el pago del periodo que vencía, recorre el próximo pago un mes y limpia el aviso del alumno */
+  async function marcarPagado(c) {
+    var hoy = DB.hoyISO(), e = K.estadoCobro(c, hoy);
+    if (!e.proximo) return;
+    var antes = { cobro_proximo: c.cobro_proximo || null, pago_avisado: c.pago_avisado || null };
+    var p = await DB.ins("pagos", { entrenador_id: c.entrenador_id || eid(), cliente_id: c.id, periodo: e.proximo, monto: e.monto, pagado_el: hoy });
+    try { await DB.upd("clientes", c.id, { cobro_proximo: K.sumarMes(e.proximo, K.diaAncla(c)), pago_avisado: null }); }
+    catch (er) { try { await DB.del("pagos", p.id); } catch (e2) {} throw er; }
+    avisoDeshacer((e.estado === "por_confirmar" ? "Pago confirmado · " : "Pago registrado · ") + primerNombre(c), async function () {
+      await DB.del("pagos", p.id);
+      await DB.upd("clientes", c.id, antes);
+      UI.aviso("Pago deshecho"); A().recargar();
+    });
+    A().recargar();
+  }
+  function botonPagar(e) {
+    if (!porCobrar(e) && e.estado !== "al_corriente") return "";
+    return '<button class="btn chico' + (e.estado === "por_confirmar" ? "" : " vidrio") + '" data-pagar>' + (e.estado === "por_confirmar" ? "Confirmar" : "Pagado") + "</button>";
+  }
+  /* Fila de un alumno en Cobros o en Inicio */
+  function filaCobro(x, conWa) {
+    var hoy = DB.hoyISO(), c = x.c, e = x.e;
+    return '<div class="item cob-fila" data-k="' + c.id + '">' + UI.avatarCli(c) + '<span class="txt"><div class="t1">' + esc(c.nombre) + '</div><div class="t2">' + esc(K.detalle(e, hoy)) + "</div>" +
+      (conWa ? "" : '<div class="cli-tags">' + (e.estado === "sin" ? "" : chipEstado(e)) + (K.sinCorreo(c) ? '<span class="tag">Sin correo</span>' : "") + "</div>") + "</span>" +
+      (conWa ? '<a class="cob-wa" data-wa href="' + esc(K.enlaceWhatsApp(c, datosPago(), hoy)) + '" target="_blank" rel="noopener" aria-label="Mandar recordatorio por WhatsApp">' + ico("whatsapp") + "</a>" : "") +
+      (botonPagar(e) || '<span class="chev">' + ico("der") + "</span>") + "</div>";
+  }
+  function enlazarFilasCobro(raiz, lista, alTocar) {
+    UI.$$(".cob-fila", raiz).forEach(function (el) {
+      var x = lista.find(function (y) { return y.c.id === el.dataset.k; });
+      if (!x) return;
+      el.onclick = function (ev) { if (ev.target.closest("[data-pagar],[data-wa]")) return; alTocar(x.c); };
+      var b = el.querySelector("[data-pagar]");
+      if (b) b.onclick = async function () { b.disabled = true; try { await marcarPagado(x.c); } catch (er) { UI.error(er); b.disabled = false; } };
+    });
+  }
+  /* Hoja para poner o cambiar la fecha de inicio y el monto */
+  function hojaCobro(c) {
+    var hoy = DB.hoyISO();
+    UI.hoja("Mensualidad de " + primerNombre(c), '<div class="form">' +
+      '<div class="campo"><label>Fecha de inicio</label><input class="entrada" id="kIni" type="date" value="' + esc(c.cobro_inicio || "") + '"></div>' +
+      '<p class="ayuda" id="kProx" style="margin-top:-6px"></p>' +
+      '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 600" value="' + esc(K.montoDe(c) == null ? "" : String(K.montoDe(c))) + '"></div>' +
+      '<p class="ayuda" style="margin-top:-6px">Se cobra cada mes el mismo día de la fecha de inicio. Sin fecha no hay cobro ni recordatorios (útil para becados).</p>' +
+      '<button class="btn" id="kGuardar">' + ico("check") + "Guardar</button>" +
+      (c.cobro_inicio ? '<button class="btn peligro" id="kQuitar">Quitar cobro</button>' : "") + "</div>", function (h, cerrar) {
+      var ini = h.querySelector("#kIni"), prox = h.querySelector("#kProx");
+      function proximoDe(v) { return v === (c.cobro_inicio || "") && c.cobro_proximo ? c.cobro_proximo : K.siguienteVencimiento(v, hoy); }
+      function vista() { var v = ini.value; prox.textContent = v ? "Próximo pago: " + K.fechaLarga(proximoDe(v), hoy) : "Elige la fecha en que empezó a pagar."; }
+      ini.oninput = vista; ini.onchange = vista; vista();
+      h.querySelector("#kGuardar").onclick = async function () {
+        var v = ini.value, mt = h.querySelector("#kMonto").value.replace(/[$,\s]/g, ""), m = mt === "" ? null : Number(mt);
+        if (m !== null && !(m > 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 600", true);
+        var datos = { cobro_inicio: v || null, cobro_monto: m };
+        if (v !== (c.cobro_inicio || "")) { datos.cobro_proximo = v ? K.siguienteVencimiento(v, hoy) : null; if (!v) datos.pago_avisado = null; }
+        this.disabled = true;
+        try { await DB.upd("clientes", c.id, datos); cerrar(); UI.aviso("Mensualidad guardada ✓"); A().recargar(); }
+        catch (er) { UI.error(er); this.disabled = false; }
+      };
+      var q = h.querySelector("#kQuitar");
+      if (q) q.onclick = async function () {
+        this.disabled = true;
+        try { await DB.upd("clientes", c.id, { cobro_inicio: null, cobro_proximo: null, pago_avisado: null }); cerrar(); UI.aviso("Ya no se le cobra a " + primerNombre(c)); A().recargar(); }
+        catch (er) { UI.error(er); this.disabled = false; }
+      };
+    });
+  }
+  /* Pantalla Cobros: todos los alumnos activos, primero los que deben */
+  V.cobros = async function (desde) {
+    var vuelta = desde === "clientes" ? "clientes" : "";
+    UI.tabbar(TABS, vuelta ? "clientes" : "inicio");
+    app().innerHTML = UI.cargando();
+    var hoy = DB.hoyISO(), mes = hoy.slice(0, 7);
+    var r = await Promise.all([DB.sel("clientes", { entrenador_id: eid() }, { orden: "nombre" }), DB.cobrosListos()]);
+    var cab = A().bandaDemo() + '<section class="hero compacto"><div class="barra-sup" style="justify-content:space-between">' + atras(vuelta, vuelta ? "Clientes" : "Inicio") + "</div>";
+    if (!r[1]) {
+      app().innerHTML = cab + '<h1 class="titulo-pag">Cobros</h1></section><div class="contenido"><div class="tarjeta"><h3>Todavía no está activado</h3><p>Falta un paso de instalación en la base de datos. Cuando se haga, aquí verás las mensualidades de tus alumnos.</p></div></div>';
+      return;
+    }
+    var pagosMes = await DB.sel("pagos", { entrenador_id: eid() }, { desde: ["pagado_el", mes + "-01"] }).catch(function () { return []; });
+    var lista = r[0].filter(function (c) { return c.activo; }).map(function (c) { return { c: c, e: K.estadoCobro(c, hoy) }; }).sort(ordenCobro);
+    var finMes = mes + "-31";
+    var cobrado = pagosMes.filter(function (p) { return String(p.pagado_el).slice(0, 7) === mes; }).reduce(function (t, p) { return t + (Number(p.monto) || 0); }, 0);
+    var pendiente = lista.filter(function (x) { return x.e.proximo && x.e.proximo <= finMes && x.e.monto; }).reduce(function (t, x) { return t + x.e.monto; }, 0);
+    var hayMontos = cobrado > 0 || lista.some(function (x) { return x.e.monto; });
+    var nVenc = lista.filter(function (x) { return x.e.estado === "vencido"; }).length;
+    var MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    var html = cab + '<h1 class="titulo-pag">Cobros</h1><p class="sub-pag">' + lista.length + (lista.length === 1 ? " alumno activo" : " alumnos activos") + (nVenc ? " · " + nVenc + (nVenc === 1 ? " vencido" : " vencidos") : "") + "</p></section><div class=\"contenido\">";
+    if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b></div></div>";
+    if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Escríbelos una vez en Ajustes y tus alumnos los verán en su aviso de pago.</p></a>';
+    var GR = [["vencido", "Vencidos"], ["por_confirmar", "Por confirmar"], ["por_vencer", "Por vencer"], ["al_corriente", "Al corriente"], ["sin", "Sin fecha de cobro"]];
+    GR.forEach(function (g) {
+      var xs = lista.filter(function (x) { return x.e.estado === g[0]; });
+      if (!xs.length) return;
+      html += '<div class="titulo-sec"><h2>' + g[1] + '</h2><span class="adm-de">' + xs.length + '</span></div><div class="tarjeta sin-relleno"><div class="lista">' + xs.map(function (x) { return filaCobro(x, false); }).join("") + "</div></div>";
+      if (g[0] === "sin") html += '<p class="ayuda" style="margin-top:-4px">Toca a un alumno para ponerle fecha de inicio y monto.</p>';
+    });
+    if (!lista.length) html += '<div class="tarjeta"><div class="vacio">' + ico("clientes") + "Aún no tienes alumnos activos.</div></div>";
+    app().innerHTML = html + "</div>";
+    UI.cargarFotos(app());
+    enlazarFilasCobro(app(), lista, hojaCobro);
+  };
+  /* Sección «Mensualidad» en la ficha del alumno */
+  async function pintarCobroCli(c) {
+    var cont = UI.$("#cobroCli"); if (!cont) return;
+    if (!(await DB.cobrosListos())) return;
+    var hoy = DB.hoyISO(), e = K.estadoCobro(c, hoy);
+    var pagos = await DB.sel("pagos", { cliente_id: c.id }, { orden: "periodo", desc: true, limite: 6 }).catch(function () { return []; });
+    var html = '<div class="titulo-sec"><h2>Mensualidad</h2>' + (c.cobro_inicio ? '<button id="kEditar">Editar</button>' : "") + "</div>";
+    if (e.estado === "sin") {
+      html += '<div class="tarjeta"><p>No tiene cobro configurado. Ponle fecha de inicio y monto para llevar sus pagos y recordarle a tiempo.</p><button class="btn vidrio" id="kConfig" style="margin-top:12px">' + ico("calendario") + "Configurar cobro</button></div>";
+    } else {
+      html += '<div class="tarjeta cob-ficha"><div class="cob-cab"><div style="min-width:0"><div class="lbl">' + (e.estado === "inactivo" ? "Pausado" : "Próximo pago") + "</div><h3>" + esc(K.fechaLarga(e.proximo, hoy).replace(/^./, function (x) { return x.toUpperCase(); })) + "</h3><p>" +
+        esc((e.monto ? K.textoMonto(e.monto) + " al mes" : "Sin monto") + " · desde el " + K.fechaMedia(c.cobro_inicio || e.proximo, hoy)) + "</p></div>" + chipEstado(e) + "</div>" +
+        (e.estado === "por_confirmar" ? '<p class="cob-nota">' + esc(primerNombre(c)) + " avisó que ya pagó. Confírmalo cuando lo veas.</p>" : "") +
+        (K.sinCorreo(c) ? '<p class="cob-nota gris">Sin correo: aún no tiene cuenta ni correo anotado.</p>' : "") +
+        (e.estado === "inactivo" ? "" : '<div class="fila-btns" style="margin-top:14px"><button class="btn chico" id="kPagar">' + ico("check") + (e.estado === "por_confirmar" ? "Confirmar" : "Pagado") + '</button><button class="btn chico vidrio" id="kRecordar">' + ico("whatsapp") + "Recordatorio</button></div>") + "</div>";
+    }
+    if (pagos.length) html += '<div class="lbl grupo" style="margin-top:6px">Últimos pagos</div><div class="tarjeta sin-relleno"><div class="lista cob-hist">' + pagos.map(function (p, i) {
+      return '<div class="item"><span class="ico cob-ico">' + ico("check") + '</span><span class="txt"><div class="t1">Pagó el ' + esc(K.fechaCorta(p.pagado_el, hoy)) + '</div><div class="t2">Mensualidad del ' + esc(K.fechaCorta(p.periodo, hoy)) + (K.montoDe(p.monto == null ? {} : { cobro_monto: p.monto }) ? " · " + K.textoMonto(p.monto) : "") + "</div></span>" +
+        (i === 0 ? '<button class="btn chico vidrio" data-deshacer="' + p.id + '">Deshacer</button>' : "") + "</div>";
+    }).join("") + "</div></div>";
+    cont.innerHTML = html;
+    var b;
+    if ((b = UI.$("#kEditar"))) b.onclick = function () { hojaCobro(c); };
+    if ((b = UI.$("#kConfig"))) b.onclick = function () { hojaCobro(c); };
+    if ((b = UI.$("#kRecordar"))) b.onclick = function () { window.open(K.enlaceWhatsApp(c, datosPago(), hoy), "_blank"); };
+    var bp = UI.$("#kPagar");
+    if (bp) bp.onclick = async function () { bp.disabled = true; try { await marcarPagado(c); } catch (er) { UI.error(er); bp.disabled = false; } };
+    var bd = cont.querySelector("[data-deshacer]");
+    if (bd) bd.onclick = async function () {
+      var p = pagos[0];
+      if (!(await UI.confirmar("¿Deshacer este pago?", "Se borra del historial y su próximo pago regresa al " + K.fechaMedia(p.periodo, hoy) + ".", "Deshacer pago"))) return;
+      try { await DB.del("pagos", p.id); await DB.upd("clientes", c.id, { cobro_proximo: p.periodo }); UI.aviso("Pago deshecho"); A().recargar(); } catch (er) { UI.error(er); }
+    };
   }
 
   /* Semana del alumno tipo calendario: rutina y comida de cada día, y si cumplió */
@@ -1056,6 +1228,10 @@
         return '<button style="background:' + c + '" data-c="' + c + '" class="' + (c.toLowerCase() === String(e.color).toLowerCase() ? "on" : "") + '" aria-label="Color ' + c + '"></button>'; }).join("") +
       '<input type="color" id="colorLibre" value="' + esc(e.color || "#3B7BFF") + '" style="width:40px;height:40px;border:0;background:none;padding:0;cursor:pointer" aria-label="Otro color"></div></div>' +
       '<button class="btn" id="guardarMarca">Guardar</button></div>' +
+      '<div id="grupoCobros" hidden><div class="lbl grupo">Cobros</div><div class="tarjeta form">' +
+      '<p>Tus alumnos ven estos datos en el aviso de su mensualidad y en su perfil. Escríbelos una sola vez.</p>' +
+      '<div class="campo"><label>Datos para pagar</label><textarea class="entrada" id="datosPago" rows="3" placeholder="Ej. Transferencia a BBVA, cuenta 0123 4567 8901 a nombre de Juan Pérez, o efectivo en el gimnasio.">' + esc(e.datos_pago || "") + "</textarea></div>" +
+      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div></div>' +
       '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="instalarApp"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Instalar en tu celular</div><div class="t2">Tus clientes hacen lo mismo con su enlace</div></span><span class="chev">' + ico("der") + "</span></div>" +
       '<a class="item" href="#/dietas/recetario"><span class="ico"><span style="font-size:18px">📖</span></span><span class="txt"><div class="t1">Recetario</div><div class="t2">57 recetas para tus planes</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
       '<div class="lbl grupo">Cuenta</div>' +
@@ -1087,6 +1263,13 @@
       } catch (er) { UI.error(er); }
     };
     UI.$("#salir").onclick = function () { A().salir(); };
+    DB.cobrosListos().then(function (si) { var g = UI.$("#grupoCobros"); if (si && g) g.hidden = false; });
+    UI.$("#guardarPago").onclick = async function () {
+      this.disabled = true;
+      try { A().ent = await DB.upd("entrenadores", eid(), { datos_pago: UI.$("#datosPago").value.trim() || null }); UI.aviso("Datos para pagar guardados ✓"); }
+      catch (er) { UI.error(er); }
+      this.disabled = false;
+    };
     if (DB.modo === "supabase") DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
   };
 
