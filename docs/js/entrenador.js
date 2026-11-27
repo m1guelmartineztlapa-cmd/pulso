@@ -619,6 +619,7 @@
     var MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
     var html = cab + '<h1 class="titulo-pag">Cobros</h1><p class="sub-pag">' + lista.length + (lista.length === 1 ? " alumno activo" : " alumnos activos") + (nVenc ? " · " + nVenc + (nVenc === 1 ? " vencido" : " vencidos") : "") + "</p></section><div class=\"contenido\">";
     if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b></div></div>";
+    html += '<p class="ayuda" id="lineaCorreos" hidden>Pulso le manda un correo a cada alumno 5 días antes. Si se vence, te avisamos por correo.</p>';
     if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Escríbelos una vez en Ajustes y tus alumnos los verán en su aviso de pago.</p></a>';
     var GR = [["vencido", "Vencidos"], ["por_confirmar", "Por confirmar"], ["por_vencer", "Por vencer"], ["al_corriente", "Al corriente"], ["sin", "Sin fecha de cobro"]];
     GR.forEach(function (g) {
@@ -631,6 +632,8 @@
     app().innerHTML = html + "</div>";
     UI.cargarFotos(app());
     enlazarFilasCobro(app(), lista, hojaCobro);
+    // La línea de correos solo sale si el programa de correos corrió en los últimos 3 días (en el demo, siempre)
+    (DB.modo === "demo" ? Promise.resolve(true) : DB.rpc("correos_activos", {})).then(function (si) { var l = UI.$("#lineaCorreos"); if (si === true && l) l.hidden = false; }).catch(function () {});
   };
   /* Sección «Mensualidad» en la ficha del alumno */
   async function pintarCobroCli(c) {
