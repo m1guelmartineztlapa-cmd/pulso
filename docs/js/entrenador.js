@@ -89,6 +89,10 @@
     if (cobs.length) html += '<div class="titulo-sec"><h2>Cobros</h2><a href="#/cobros">Ver todos</a></div><div class="tarjeta sin-relleno"><div class="lista" id="cobrosIni">' +
       cobs.slice(0, 6).map(function (x) { return filaCobro(x, true); }).join("") + "</div>" +
       (cobs.length > 6 ? '<a class="item" href="#/cobros"><span class="txt"><div class="t2">Y ' + (cobs.length - 6) + ' más</div></span><span class="chev">' + ico("der") + "</span></a>" : "") + "</div>";
+    // Primera vez: ningún alumno tiene cobro → invitar a configurarlo (desaparece en cuanto hay uno)
+    else if (cobrosOk && activos.length && !activos.some(function (c) { return c.cobro_inicio; }))
+      html += '<a class="tarjeta aviso-card" href="#/cobros" style="display:block"><div class="promo"><span class="rut-ico c-racha-bg">' + ico("calendario") + '</span><div style="flex:1"><h3>Lleva tus cobros en Pulso</h3>' +
+        "<p>Pon a cada alumno la fecha en que paga y su monto. Pulso te avisa quién está por pagar y le recuerda por ti.</p></div>" + '<span class="chev">' + ico("der") + "</span></div></a>";
 
     // Necesitan atención (con el motivo)
     var hoyMs = new Date(hoyISO + "T12:00:00").getTime();
@@ -462,22 +466,24 @@
     pintarSemanaCli(c, asig, rutPorId, ses);
     pintarCobroCli(c).catch(function () {});
     var nuevo = null; try { nuevo = sessionStorage.getItem("pulso_pasos_nuevo"); } catch (e) {}
-    if (nuevo === c.id) { try { sessionStorage.removeItem("pulso_pasos_nuevo"); } catch (e) {} setTimeout(function () { hojaPasos(c, rutinas); }, 350); }
+    if (nuevo === c.id) { try { sessionStorage.removeItem("pulso_pasos_nuevo"); } catch (e) {} setTimeout(function () { DB.cobrosListos().then(function (ok) { hojaPasos(c, rutinas, ok); }); }, 350); }
   };
   /* Pasos guiados después de dar de alta a un alumno */
-  function hojaPasos(c, rutinas) {
+  function hojaPasos(c, rutinas, conCobro) {
     var n = c.nombre.split(" ")[0];
-    function paso(num, k, icono, t1, t2) { return '<button class="item fila-btn paso" data-p="' + k + '"><span class="paso-num">' + num + '</span><span class="ico ' + icono + '">' + ico(k === "inv" ? "whatsapp" : k === "rut" ? "pesa" : "plato") + '</span><span class="txt"><div class="t1">' + t1 + '</div><div class="t2">' + t2 + '</div></span><span class="chev">' + ico("der") + "</span></button>"; }
-    UI.hoja("¡" + n + " ya está en tu lista! 🎉", '<p class="ayuda" style="margin:-8px 0 12px">Termina de prepararle su app en 3 pasos. Puedes hacerlos ahora o después desde su ficha.</p>' +
+    function paso(num, k, icono, t1, t2) { return '<button class="item fila-btn paso" data-p="' + k + '"><span class="paso-num">' + num + '</span><span class="ico ' + icono + '">' + ico(k === "inv" ? "whatsapp" : k === "rut" ? "pesa" : k === "cob" ? "calendario" : "plato") + '</span><span class="txt"><div class="t1">' + t1 + '</div><div class="t2">' + t2 + '</div></span><span class="chev">' + ico("der") + "</span></button>"; }
+    UI.hoja("¡" + n + " ya está en tu lista! 🎉", '<p class="ayuda" style="margin:-8px 0 12px">Termina de prepararle su app en ' + (conCobro ? 4 : 3) + ' pasos. Puedes hacerlos ahora o después desde su ficha.</p>' +
       '<div class="tarjeta sin-relleno"><div class="lista">' + paso(1, "inv", "c-racha-bg", "Mandarle su invitación", "Por WhatsApp, para que cree su cuenta") +
       paso(2, "rut", "c-entreno-bg", "Asignarle una rutina", rutinas.length ? "Elige de tus " + rutinas.length + " rutinas y sus días" : "Primero crea una rutina en Entreno") +
-      paso(3, "die", "c-comida-bg", "Asignarle un plan de comida", "Opcional · de lunes a domingo") + "</div></div>" +
+      paso(3, "die", "c-comida-bg", "Asignarle un plan de comida", "Opcional · de lunes a domingo") +
+      (conCobro ? paso(4, "cob", "c-bien-bg", "Configurar su mensualidad", "Fecha en que paga y monto, para recordarle a tiempo") : "") + "</div></div>" +
       '<button class="btn vidrio" data-cerrar style="margin-top:14px">Lo hago después</button>', function (h, cerrar) {
       UI.$$("[data-p]", h).forEach(function (b) {
         b.onclick = function () {
           var k = b.dataset.p; cerrar();
           if (k === "inv") hojaInvitar(c);
           else if (k === "rut") { if (rutinas.length) hojaAsignar({ clienteId: c.id, rutinas: rutinas }); else A().ir("rutina/nueva"); }
+          else if (k === "cob") hojaCobro(c);
           else if (V.hojaAsignarDieta) V.hojaAsignarDieta({ clienteId: c.id });
         };
       });
@@ -541,9 +547,9 @@
     avisoDeshacer((e.estado === "por_confirmar" ? "Pago confirmado · " : "Pago registrado · ") + primerNombre(c), async function () {
       await DB.del("pagos", p.id);
       await DB.upd("clientes", c.id, antes);
-      UI.aviso("Pago deshecho"); A().recargar();
+      UI.aviso("Pago deshecho"); A().recargarEnSitio();
     });
-    A().recargar();
+    A().recargarEnSitio();
   }
   function botonPagar(e) {
     if (!porCobrar(e) && e.estado !== "al_corriente") return "";
@@ -566,33 +572,48 @@
       if (b) b.onclick = async function () { b.disabled = true; try { await marcarPagado(x.c); } catch (er) { UI.error(er); b.disabled = false; } };
     });
   }
-  /* Hoja para poner o cambiar la fecha de inicio y el monto */
-  function hojaCobro(c) {
-    var hoy = DB.hoyISO();
+  /* Hoja para poner o cambiar la fecha de inicio y el monto.
+     cola: alumnos sin fecha que siguen (para configurar varios seguidos con «Guardar y seguir»). */
+  function ultimoMonto() { try { var n = Number(localStorage.getItem("pulso_ult_monto_" + eid())); return n > 0 ? n : null; } catch (e) { return null; } }
+  function hojaCobro(c, cola) {
+    var hoy = DB.hoyISO(), nuevo = !c.cobro_inicio;
+    cola = (cola || []).filter(function (x) { return x.id !== c.id && !x.cobro_inicio; });
+    // Valores propuestos la primera vez: hoy como inicio y el último monto que usó el profe
+    var iniVal = c.cobro_inicio || hoy, montoVal = K.montoDe(c) != null ? K.montoDe(c) : (nuevo ? ultimoMonto() : null);
     UI.hoja("Mensualidad de " + primerNombre(c), '<div class="form">' +
-      '<div class="campo"><label>Fecha de inicio</label><input class="entrada" id="kIni" type="date" value="' + esc(c.cobro_inicio || "") + '"></div>' +
+      (nuevo && cola.length ? '<p class="ayuda" style="margin:-8px 0 0">Revisa la fecha en que empezó a pagar y guarda. Quedan ' + (cola.length + 1) + " alumnos sin fecha.</p>" : "") +
+      '<div class="campo"><label>Fecha de inicio</label><input class="entrada" id="kIni" type="date" value="' + esc(iniVal) + '"></div>' +
       '<p class="ayuda" id="kProx" style="margin-top:-6px"></p>' +
-      '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 600" value="' + esc(K.montoDe(c) == null ? "" : String(K.montoDe(c))) + '"></div>' +
+      '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 600" value="' + esc(montoVal == null ? "" : String(montoVal)) + '"></div>' +
       '<p class="ayuda" style="margin-top:-6px">Se cobra cada mes el mismo día de la fecha de inicio. Sin fecha no hay cobro ni recordatorios (útil para becados).</p>' +
-      '<button class="btn" id="kGuardar">' + ico("check") + "Guardar</button>" +
+      (nuevo && cola.length ? '<button class="btn" id="kSeguir">' + ico("check") + "Guardar y seguir con " + esc(primerNombre(cola[0])) + '</button><button class="btn vidrio" id="kGuardar">Guardar y terminar</button>' :
+        '<button class="btn" id="kGuardar">' + ico("check") + "Guardar</button>") +
       (c.cobro_inicio ? '<button class="btn peligro" id="kQuitar">Quitar cobro</button>' : "") + "</div>", function (h, cerrar) {
       var ini = h.querySelector("#kIni"), prox = h.querySelector("#kProx");
       function proximoDe(v) { return v === (c.cobro_inicio || "") && c.cobro_proximo ? c.cobro_proximo : K.siguienteVencimiento(v, hoy); }
       function vista() { var v = ini.value; prox.textContent = v ? "Próximo pago: " + K.fechaLarga(proximoDe(v), hoy) : "Elige la fecha en que empezó a pagar."; }
       ini.oninput = vista; ini.onchange = vista; vista();
-      h.querySelector("#kGuardar").onclick = async function () {
+      async function guardar(btn, seguir) {
         var v = ini.value, mt = h.querySelector("#kMonto").value.replace(/[$,\s]/g, ""), m = mt === "" ? null : Number(mt);
-        if (m !== null && !(m > 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 600", true);
+        if (m !== null && !(m >= 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 600", true);
+        if (m === 0) m = null; // $0 = sin monto
         var datos = { cobro_inicio: v || null, cobro_monto: m };
         if (v !== (c.cobro_inicio || "")) { datos.cobro_proximo = v ? K.siguienteVencimiento(v, hoy) : null; if (!v) datos.pago_avisado = null; }
-        this.disabled = true;
-        try { await DB.upd("clientes", c.id, datos); cerrar(); UI.aviso("Mensualidad guardada ✓"); A().recargar(); }
-        catch (er) { UI.error(er); this.disabled = false; }
-      };
+        btn.disabled = true;
+        try {
+          await DB.upd("clientes", c.id, datos);
+          if (m) { try { localStorage.setItem("pulso_ult_monto_" + eid(), String(m)); } catch (e) {} }
+          cerrar(); UI.aviso("Mensualidad de " + primerNombre(c) + " guardada ✓");
+          await A().recargarEnSitio();
+          if (seguir && cola.length) hojaCobro(cola[0], cola.slice(1));
+        } catch (er) { UI.error(er); btn.disabled = false; }
+      }
+      h.querySelector("#kGuardar").onclick = function () { guardar(this, false); };
+      var bs = h.querySelector("#kSeguir"); if (bs) bs.onclick = function () { guardar(this, true); };
       var q = h.querySelector("#kQuitar");
       if (q) q.onclick = async function () {
         this.disabled = true;
-        try { await DB.upd("clientes", c.id, { cobro_inicio: null, cobro_proximo: null, pago_avisado: null }); cerrar(); UI.aviso("Ya no se le cobra a " + primerNombre(c)); A().recargar(); }
+        try { await DB.upd("clientes", c.id, { cobro_inicio: null, cobro_proximo: null, pago_avisado: null }); cerrar(); UI.aviso("Ya no se le cobra a " + primerNombre(c)); A().recargarEnSitio(); }
         catch (er) { UI.error(er); this.disabled = false; }
       };
     });
@@ -620,18 +641,25 @@
     var html = cab + '<h1 class="titulo-pag">Cobros</h1><p class="sub-pag">' + lista.length + (lista.length === 1 ? " alumno activo" : " alumnos activos") + (nVenc ? " · " + nVenc + (nVenc === 1 ? " vencido" : " vencidos") : "") + "</p></section><div class=\"contenido\">";
     if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b></div></div>";
     html += '<p class="ayuda" id="lineaCorreos" hidden>Pulso le manda un correo a cada alumno 5 días antes. Si se vence, te avisamos por correo.</p>';
-    if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Escríbelos una vez en Ajustes y tus alumnos los verán en su aviso de pago.</p></a>';
+    if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
+    var sinFecha = lista.filter(function (x) { return x.e.estado === "sin"; }).map(function (x) { return x.c; });
+    // Primera vez: nadie tiene fecha todavía → explicar qué hacer antes de la lista
+    if (sinFecha.length && sinFecha.length === lista.length) html += '<div class="tarjeta"><h3>Empieza aquí</h3><p>Toca a tu primer alumno, revisa la fecha en que empezó a pagar y su monto, y usa «Guardar y seguir» para pasar al siguiente. Pulso calcula cada mes quién está por pagar.</p></div>';
     var GR = [["vencido", "Vencidos"], ["por_confirmar", "Por confirmar"], ["por_vencer", "Por vencer"], ["al_corriente", "Al corriente"], ["sin", "Sin fecha de cobro"]];
     GR.forEach(function (g) {
       var xs = lista.filter(function (x) { return x.e.estado === g[0]; });
       if (!xs.length) return;
+      if (g[0] === "sin" && sinFecha.length < lista.length) html += '<p class="ayuda" style="margin:14px 4px -6px">Toca a un alumno para ponerle fecha de inicio y monto. Sin fecha no se le cobra (útil para becados).</p>';
       html += '<div class="titulo-sec"><h2>' + g[1] + '</h2><span class="adm-de">' + xs.length + '</span></div><div class="tarjeta sin-relleno"><div class="lista">' + xs.map(function (x) { return filaCobro(x, false); }).join("") + "</div></div>";
-      if (g[0] === "sin") html += '<p class="ayuda" style="margin-top:-4px">Toca a un alumno para ponerle fecha de inicio y monto.</p>';
     });
     if (!lista.length) html += '<div class="tarjeta"><div class="vacio">' + ico("clientes") + "Aún no tienes alumnos activos.</div></div>";
     app().innerHTML = html + "</div>";
     UI.cargarFotos(app());
-    enlazarFilasCobro(app(), lista, hojaCobro);
+    enlazarFilasCobro(app(), lista, function (c) {
+      if (c.cobro_inicio) return hojaCobro(c);
+      var i = sinFecha.findIndex(function (x) { return x.id === c.id; });
+      hojaCobro(c, sinFecha.slice(i + 1).concat(sinFecha.slice(0, i))); // sigue con los que faltan
+    });
     // La línea de correos solo sale si el programa de correos corrió en los últimos 3 días (en el demo, siempre)
     (DB.modo === "demo" ? Promise.resolve(true) : DB.rpc("correos_activos", {})).then(function (si) { var l = UI.$("#lineaCorreos"); if (si === true && l) l.hidden = false; }).catch(function () {});
   };
@@ -642,7 +670,9 @@
     var hoy = DB.hoyISO(), e = K.estadoCobro(c, hoy);
     var pagos = await DB.sel("pagos", { cliente_id: c.id }, { orden: "periodo", desc: true, limite: 6 }).catch(function () { return []; });
     var html = '<div class="titulo-sec"><h2>Mensualidad</h2>' + (c.cobro_inicio ? '<button id="kEditar">Editar</button>' : "") + "</div>";
-    if (e.estado === "sin") {
+    if (e.estado === "inactivo") {
+      html += '<div class="tarjeta"><p>' + esc(primerNombre(c)) + " está pausado: no se le cobra ni se le manda recordatorio. Al reactivarlo, su cobro sigue donde estaba.</p></div>";
+    } else if (e.estado === "sin") {
       html += '<div class="tarjeta"><p>No tiene cobro configurado. Ponle fecha de inicio y monto para llevar sus pagos y recordarle a tiempo.</p><button class="btn vidrio" id="kConfig" style="margin-top:12px">' + ico("calendario") + "Configurar cobro</button></div>";
     } else {
       html += '<div class="tarjeta cob-ficha"><div class="cob-cab"><div style="min-width:0"><div class="lbl">' + (e.estado === "inactivo" ? "Pausado" : "Próximo pago") + "</div><h3>" + esc(K.fechaLarga(e.proximo, hoy).replace(/^./, function (x) { return x.toUpperCase(); })) + "</h3><p>" +
@@ -1217,7 +1247,7 @@
 
   /* ───────── Ajustes ───────── */
   var COLORES = ["#3B7BFF", "#1E40AF", "#0EA5E9", "#6366F1", "#7C3AED", "#14B8A6", "#22C55E", "#FF7A59", "#DB2777", "#64748B"];
-  V.ajustes = async function () {
+  V.ajustes = async function (seccion) {
     UI.tabbar(TABS, "ajustes");
     var e = A().ent;
     app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + esc(e.marca || "Pulso") + "</small><h1>Ajustes</h1></div></div></section><div class=\"contenido\">" +
@@ -1266,10 +1296,18 @@
       } catch (er) { UI.error(er); }
     };
     UI.$("#salir").onclick = function () { A().salir(); };
-    DB.cobrosListos().then(function (si) { var g = UI.$("#grupoCobros"); if (si && g) g.hidden = false; });
+    DB.cobrosListos().then(function (si) {
+      var g = UI.$("#grupoCobros"); if (!si || !g) return;
+      g.hidden = false;
+      // Llegó desde Cobros («Agrega tus datos para pagar»): directo al campo
+      if (seccion === "cobros") { g.scrollIntoView({ block: "center" }); var t = UI.$("#datosPago"); if (t) t.focus({ preventScroll: true }); }
+    });
     UI.$("#guardarPago").onclick = async function () {
       this.disabled = true;
-      try { A().ent = await DB.upd("entrenadores", eid(), { datos_pago: UI.$("#datosPago").value.trim() || null }); UI.aviso("Datos para pagar guardados ✓"); }
+      try {
+        A().ent = await DB.upd("entrenadores", eid(), { datos_pago: UI.$("#datosPago").value.trim() || null }); UI.aviso("Datos para pagar guardados ✓");
+        if (seccion === "cobros") A().ir("cobros");
+      }
       catch (er) { UI.error(er); }
       this.disabled = false;
     };

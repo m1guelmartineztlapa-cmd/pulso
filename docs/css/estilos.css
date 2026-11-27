@@ -1018,3 +1018,4 @@ input.switch:checked::after{transform:translateX(20px)}
 .aviso.con-accion{white-space:nowrap;max-width:calc(100vw - 24px)}
 .cob-cab .tag{flex:none;white-space:nowrap}
 .tarjeta .cob-espera,.hoja .cob-espera{color:var(--ok)}
+.cob-fila .t1{white-space:normal;line-height:1.25;overflow-wrap:anywhere}

@@ -165,6 +165,7 @@
     var K = window.COBROS, hoy = DB.hoyISO(), m = ec.monto ? " de " + K.textoMonto(ec.monto) : "";
     if (ec.dias < 0) return "Tu mensualidad" + m + " venció el " + K.fechaLarga(ec.proximo, hoy);
     if (ec.dias === 0) return "Tu mensualidad" + m + " vence hoy, " + K.fechaLarga(ec.proximo, hoy);
+    if (ec.dias === 1) return "Tu mensualidad" + m + " vence mañana, " + K.fechaLarga(ec.proximo, hoy);
     return "Tu mensualidad" + m + " vence el " + K.fechaLarga(ec.proximo, hoy);
   }
   function tarjetaCobro(ec) {
@@ -573,7 +574,7 @@
       '<div class="item"><span class="ico cuadro" style="overflow:hidden">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.marca || "P"))) + '</span><span class="txt"><div class="t1">' + esc(e.marca || "Tu entrenador") +
       '</div><div class="t2">' + esc(e.nombre || "") + "</div></span></div>" +
       fila("objetivo", ico("estrella"), "Mi objetivo", c.objetivo ? esc(c.objetivo) : "Aún sin definir") +
-      (ecP.proximo ? fila("mensualidad", ico("calendario"), "Mi mensualidad", esc("Próximo pago: " + window.COBROS.fechaCorta(ecP.proximo, DB.hoyISO()) + (ecP.estado === "vencido" ? " · vencido" : ecP.estado === "por_confirmar" ? " · por confirmar" : ""))) : "") + "</div></div>" +
+      (ecP.proximo ? fila("mensualidad", ico("calendario"), "Mi mensualidad", esc(ecP.estado === "vencido" ? "Venció el " + window.COBROS.fechaCorta(ecP.proximo, DB.hoyISO()) : ecP.estado === "por_confirmar" ? "Pago avisado · por confirmar" : "Próximo pago: " + window.COBROS.fechaCorta(ecP.proximo, DB.hoyISO()))) : "") + "</div></div>" +
       '<div class="lbl grupo">Mi actividad</div><div class="tarjeta sin-relleno"><div class="lista">' +
       fila("", ico("pesa"), "Entrenamientos e historial", "", { href: "#/entrenos" }) +
       fila("", '<span style="font-size:18px">🥗</span>', "Alimentación", "", { href: "#/comida" }) +

@@ -15,7 +15,9 @@
     return { nombre: partes[0] || "", params: partes.slice(1) };
   }
   APP.ir = function (r) { if (location.hash === "#/" + r) pintar(); else location.hash = "#/" + r; };
-  APP.recargar = function () { pintar(); };
+  APP.recargar = function () { return pintar(); };
+  // Vuelve a pintar la vista sin perder el lugar donde estaba (para acciones dentro de listas largas)
+  APP.recargarEnSitio = async function () { var y = window.scrollY; await pintar(); window.scrollTo(0, y); };
   // Correo de la cuenta que se está viendo (si el admin entró a otra cuenta, el de esa persona, nunca el suyo)
   APP.correo = function () { return APP.suplanta ? (APP.suplanta.email || "") : ((APP.usuario && APP.usuario.email) || ""); };
   APP.app = function () { return UI.$("#app"); };

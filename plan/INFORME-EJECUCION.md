@@ -108,3 +108,69 @@ Fecha: 2026-11-27 · Versión publicada: `20261126a`
 - Que la llave de `config.js` es del formato nuevo y no sirve como `Bearer` → solo `apikey`.
 - Qué WhatsApp lleva un alumno «por confirmar» que todavía no vence → texto según la fecha.
 - Que `instalarDisparador` y `probarCorreo` necesitan 2 permisos más que «enviar correo y fetch».
+
+---
+
+# Fase 3 · Pruebas de adopción y errores (2026-11-27) · versión `20261127b`
+
+Escenario: demo con 31 alumnos (27 inventados por consola + los 3 de la semilla + 1 creado en la prueba), todos sin cobro, como un profe que abre Cobros por primera vez. Celular 375×812. Cada `.click()` cuenta como un toque; abrir el selector de fecha y elegir el día cuenta como 2.
+
+## Tabla de toques (antes → después)
+
+| Tarea del profe | Antes | Después | Cómo se midió |
+|---|---|---|---|
+| Descubrir Cobros | Solo por el botón «$» de Clientes (2 toques, sin explicación). Inicio no lo menciona. | Tarjeta «Lleva tus cobros en Pulso» en Inicio: **1 toque**. Desaparece en cuanto hay un alumno con cobro. | Inicio con 0 alumnos configurados. |
+| Configurar 1 alumno | 7 toques + escribir el monto (Clientes → $ → alumno → fecha ×2 → monto → Guardar), 3 pantallas | **3 toques** si paga hoy y el monto se repite (tarjeta → alumno → Guardar); 5 si cambia la fecha. 2 pantallas. | Hoja con fecha de hoy y último monto ya puestos. |
+| Configurar 30 alumnos | ≈152 toques + 30 montos escritos + bajar en la lista después de cada uno (la lista volvía arriba) | **33 toques** medidos (tarjeta, 1.º alumno, escribir monto una vez, 30 × «Guardar y seguir»). Con fecha distinta para cada uno: ≈93. Sin bajar en la lista. | Recorrido real: 30 de 30 configurados, 30 con $600. |
+| Escribir los datos para pagar | 3 toques + bajar en Ajustes para buscar el campo; se quedaba en Ajustes | **2 toques** (tarjeta → Guardar): abre Ajustes con el campo ya enfocado y al guardar vuelve a Cobros. | Comprobado: foco en el campo, campo visible y regreso a `#/cobros`. |
+| Cobrar un pago desde Inicio | 1 toque, pero la pantalla saltaba arriba (había que volver a bajar para el siguiente) | **1 toque** y la pantalla se queda donde estaba. Los alumnos que no caben en Inicio: 2 toques («Ver todos» → «Pagado»). ✅ ≤ 2 | Posición de la pantalla 600 px antes y 600 px después. |
+| Mandar recordatorio a un vencido | 1 toque (ícono de WhatsApp) + Enviar en WhatsApp | Igual: **1 toque** + Enviar | Texto: «Hola Daniela, tu mensualidad de $650 venció el 18 de noviembre…». |
+| Deshacer un pago | 1 toque (en el aviso) | Igual: **1 toque**, sin saltar arriba | El alumno vuelve a la lista. |
+| Confirmar un «Ya pagué» | 1 toque | Igual: **1 toque** | Diego sale de la lista al confirmar. |
+| Configurar a un alumno nuevo | Había que ir a Cobros por separado | Paso 4 «Configurar su mensualidad» en la guía que sale al dar de alta: **1 toque** + Guardar | Probado con «Zoé Prueba». |
+
+Mes simulado: 5 por vencer, 3 vencidos y 2 por confirmar. Inicio muestra los 6 más urgentes (vencidos y por confirmar primero) y «Y 4 más». Como alumna: aviso en Hoy, «Ya pagué» → «esperando confirmación», y Perfil › «Mi mensualidad» de solo lectura.
+
+## Errores encontrados
+
+| # | Error | Cómo reproducirlo | Estado y comprobación |
+|---|---|---|---|
+| 1 | Ficha de un alumno **pausado** que tenía cobro: la fecha salía como «undefined NaN de undefined». | Ponerle cobro a un alumno, pausarlo y abrir su ficha. | ✅ Arreglado: ahora dice «X está pausado: no se le cobra ni se le manda recordatorio…». Revisado en el código; `estadoCobro` devuelve `proximo: null` para pausados. |
+| 2 | Monto **0**: salía «Escribe el monto solo con números» aunque era un número. | Hoja de mensualidad → monto «0» → Guardar. | ✅ Arreglado: $0 se guarda como «sin monto». |
+| 3 | Tras «Pagado», «Deshacer» o guardar una mensualidad, la pantalla **saltaba arriba**. Con 30 alumnos había que volver a bajar cada vez. | Inicio o Cobros con lista larga → bajar → «Pagado». | ✅ Arreglado (`APP.recargarEnSitio`): posición 600 → 600. |
+| 4 | **Nombres cortados** en las filas de cobro de Inicio y Cobros («Daniela Campos…», «Íñigo Peñaloza…»). | Inicio a 375 px con vencidos. | ✅ Arreglado: el nombre pasa a dos líneas. Revisión automática de textos cortados: 0 en Inicio y Cobros. |
+| 5 | Perfil del alumno: «Próximo pago: 28 nov · por confirmar» se cortaba. | Alumno que tocó «Ya pagué» → Perfil. | ✅ Arreglado: «Pago avisado · por confirmar» / «Venció el…» / «Próximo pago: …». |
+| 6 | Aviso en Hoy decía «vence el sábado…» cuando era mañana. | Alumno con pago al día siguiente. | ✅ Arreglado: «vence mañana, sábado 28 de noviembre». Comprobado en el demo. |
+| 7 | «Jalar para actualizar» quitaba la ruedita antes de terminar de recargar: `APP.recargar()` no devolvía la espera. | Jalar hacia abajo en Inicio. | ✅ Arreglado: `APP.recargar` devuelve la promesa. Gesto probado sin errores. |
+| 8 | Un profe nuevo no encontraba Cobros desde Inicio (fricción, no falla). | Profe sin ningún alumno con cobro. | ✅ Tarjeta de primera vez en Inicio. |
+
+**Revisado sin errores:**
+- **Profe:** 17 rutas (incluida una que no existe): Inicio, Clientes, ficha, Cobros (desde Inicio y desde Clientes), Rutinas, editor, rutina nueva, Biblioteca, Nutrición, Recetario, plan nuevo y existente, Ajustes y `ajustes/cobros`.
+- **Alumno:** 10 rutas: Hoy, Entrenar, entreno en curso, Comida, Progreso y sus 3 pestañas, Perfil y una que no existe.
+- **Admin:** 5 rutas: Panel, Usuarios, Ajustes, detalle de entrenador y entrar a la cuenta de un alumno.
+- **Flujos:** crear alumno (con acentos y sin teléfono), plantilla → rutina guardada → asignada, entrenar → 2 series → terminar y guardar, «Ya pagué», Perfil, configurar cobro desde la ficha y recordatorio sin teléfono (`wa.me/?text=`).
+- **Gestos:** deslizar la hoja hacia abajo para cerrarla, deslizar desde el borde para volver (Cobros → Clientes) y jalar para actualizar.
+- **Consola:** 0 errores en todas las rutas de los 3 roles.
+- **Desbordes:** ninguno horizontal (el único elemento más ancho es el carrusel de plantillas, que es intencional).
+- **Contadores contra listas:** Clientes 31 = 31 filas; Cobros 3 + 2 + 5 + 21 = 31; Inicio 6 visibles + «Y 4 más» = 10 pendientes.
+- **Sin SQL:** se repitió la prueba. La tarjeta de Inicio, el paso 4 y las secciones de cobro se ocultan, sin errores.
+
+**Pendientes menores (no arreglados, anteriores a Cobros):** textos que ya se recortaban con «…» a propósito y se cortan a 375 px: «Tus clientes hacen lo mismo con su enlace» (Ajustes), «Para abrirla como app, sin navegador» (Perfil), nombres largos de rutinas en Entrenar y la descripción de las plantillas. No ocultan información importante.
+
+## Decisiones que tomé
+- **Valores propuestos al configurar:** fecha de inicio = hoy y monto = el último que usó ese profe (guardado en el celular, por cuenta). El profe solo cambia lo que no coincide.
+- **«Guardar y seguir con {nombre}»:** solo al configurar alumnos sin fecha desde Cobros. Pasa al siguiente sin fecha sin volver a la lista; «Guardar y terminar» cierra.
+- **Paso 4 en la guía de alta** y tarjeta en Inicio solo si el SQL de cobros existe.
+- **Inicio sigue mostrando 6 cobros como máximo**, con vencidos y por confirmar primero, para no alargar Inicio; el resto queda a 2 toques.
+- **El texto de las filas de cobro pasa a dos líneas** en vez de quitar el avatar o achicar botones (no se cambió el estilo).
+- No se tocó ningún archivo `supabase/*.sql`: no apareció ningún error real en ellos.
+
+## Sugerencias (cambian el alcance; no se hicieron)
+- **Reactivar a un alumno pausado** después de meses: su próximo pago queda viejo y sale «vencido» de muchos meses. Convendría que, al reactivarlo, se proponga recalcular la fecha.
+- **Pago adelantado de varios meses:** hoy se toca «Pagado» una vez por mes.
+- **Selector de día del mes** («paga los días 5») como alternativa a la fecha completa: más natural para un profe de judo.
+
+## El prompt no decía…
+- Qué contar como «toque» en el selector de fecha → 2 (abrirlo y elegir).
+- Cómo entrar como admin en el demo → se le dieron datos inventados al panel (`window.__adminDemo`) solo durante la prueba; no queda en el código.
+- Que, si todos usan la fecha propuesta (hoy), los 30 quedan «vence hoy» el primer día → es correcto si de verdad pagan hoy; si no, el profe cambia la fecha (+2 toques por alumno, ya contados en la tabla).
