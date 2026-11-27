@@ -30,6 +30,19 @@ igual(C.siguienteVencimiento("2026-12-05", "2026-11-26"), "2026-12-05", "inicio 
 igual(C.siguienteVencimiento("2024-05-31", "2026-11-26"), "2026-11-30", "inicio hace años con día 31 → 30 nov");
 igual(C.siguienteVencimiento(null, "2026-11-26"), null, "sin fecha de inicio → sin vencimiento");
 
+console.log("«Ya pagó este mes» al configurar (hoy = 27 nov 2026)");
+var H = "2026-11-27";
+igual(C.primerCobro("2026-11-27", H, true), { proximo: "2026-12-27", periodoPagado: "2026-11-27" }, "inicio hoy + ya pagó → vence en un mes y se registra el pago de hoy");
+igual(C.primerCobro("2026-11-17", H, true), { proximo: "2026-12-17", periodoPagado: "2026-11-17" }, "inicio hace 10 días + ya pagó → vence el mes siguiente y se registra el 17 nov");
+igual(C.primerCobro("2026-11-27", H, false), { proximo: "2026-11-27", periodoPagado: null }, "inicio hoy sin marcar → vence hoy (pendiente)");
+igual(C.estadoCobro({ activo: true, cobro_inicio: "2026-11-27", cobro_proximo: C.primerCobro("2026-11-27", H, false).proximo }, H).estado, "por_vencer", "sin marcar queda por vencer (hoy)");
+igual(C.estadoCobro({ activo: true, cobro_inicio: "2026-11-27", cobro_proximo: C.primerCobro("2026-11-27", H, true).proximo }, H).estado, "al_corriente", "marcado queda al corriente");
+igual(C.primerCobro("2026-11-17", H, false), { proximo: "2026-12-17", periodoPagado: null }, "inicio pasado sin marcar → como antes (primer vencimiento desde hoy), sin pago");
+igual(C.primerCobro("2026-12-05", H, true), { proximo: "2026-12-05", periodoPagado: null }, "inicio en el futuro → la casilla no aplica");
+igual(C.primerCobro("2026-01-31", "2026-02-28", true), { proximo: "2026-03-31", periodoPagado: "2026-02-28" }, "día 31 en febrero: paga el 28 feb y sigue el 31 mar");
+igual(C.primerCobro("2026-12-15", "2027-01-20", true), { proximo: "2027-02-15", periodoPagado: "2027-01-15" }, "cruce de año: paga el 15 ene y sigue el 15 feb");
+igual(C.ultimoVencimiento("2026-11-28", H), null, "último vencimiento antes del inicio → ninguno");
+
 console.log("Estados (hoy = 26 nov 2026)");
 var HOY = "2026-11-26";
 function cli(prox, extra) { return Object.assign({ nombre: "Ana López", activo: true, cobro_inicio: "2026-01-" + prox.slice(8), cobro_proximo: prox }, extra || {}); }

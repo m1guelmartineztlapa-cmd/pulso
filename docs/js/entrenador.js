@@ -584,24 +584,40 @@
       (nuevo && cola.length ? '<p class="ayuda" style="margin:-8px 0 0">Revisa la fecha en que empezó a pagar y guarda. Quedan ' + (cola.length + 1) + " alumnos sin fecha.</p>" : "") +
       '<div class="campo"><label>Fecha de inicio</label><input class="entrada" id="kIni" type="date" value="' + esc(iniVal) + '"></div>' +
       '<p class="ayuda" id="kProx" style="margin-top:-6px"></p>' +
+      '<label class="item" id="kYaFila" style="padding:6px 4px" hidden><span class="txt"><div class="t1">Ya pagó este mes</div><div class="t2" id="kYaTxt" style="white-space:normal"></div></span>' +
+      '<input type="checkbox" id="kYa" checked style="width:22px;height:22px"></label>' +
       '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 600" value="' + esc(montoVal == null ? "" : String(montoVal)) + '"></div>' +
       '<p class="ayuda" style="margin-top:-6px">Se cobra cada mes el mismo día de la fecha de inicio. Sin fecha no hay cobro ni recordatorios (útil para becados).</p>' +
       (nuevo && cola.length ? '<button class="btn" id="kSeguir">' + ico("check") + "Guardar y seguir con " + esc(primerNombre(cola[0])) + '</button><button class="btn vidrio" id="kGuardar">Guardar y terminar</button>' :
         '<button class="btn" id="kGuardar">' + ico("check") + "Guardar</button>") +
       (c.cobro_inicio ? '<button class="btn peligro" id="kQuitar">Quitar cobro</button>' : "") + "</div>", function (h, cerrar) {
-      var ini = h.querySelector("#kIni"), prox = h.querySelector("#kProx");
-      function proximoDe(v) { return v === (c.cobro_inicio || "") && c.cobro_proximo ? c.cobro_proximo : K.siguienteVencimiento(v, hoy); }
-      function vista() { var v = ini.value; prox.textContent = v ? "Próximo pago: " + K.fechaLarga(proximoDe(v), hoy) : "Elige la fecha en que empezó a pagar."; }
-      ini.oninput = vista; ini.onchange = vista; vista();
+      var ini = h.querySelector("#kIni"), prox = h.querySelector("#kProx"), yaFila = h.querySelector("#kYaFila"), ya = h.querySelector("#kYa");
+      // «Ya pagó este mes»: solo al poner o cambiar la fecha, y si el inicio es hoy o antes (marcada por defecto)
+      function aplicaYa(v) { return !!v && v <= hoy && v !== (c.cobro_inicio || ""); }
+      function calculo(v) { return K.primerCobro(v, hoy, aplicaYa(v) && ya.checked); }
+      function proximoDe(v) { return v === (c.cobro_inicio || "") && c.cobro_proximo ? c.cobro_proximo : calculo(v).proximo; }
+      function vista() {
+        var v = ini.value; yaFila.hidden = !aplicaYa(v);
+        prox.textContent = v ? "Próximo pago: " + K.fechaLarga(proximoDe(v), hoy) : "Elige la fecha en que empezó a pagar.";
+        var pc = aplicaYa(v) ? K.primerCobro(v, hoy, true) : null;
+        h.querySelector("#kYaTxt").textContent = pc ? (ya.checked ? "Se anota su pago del " + K.fechaMedia(pc.periodoPagado, hoy) + " y no se le cobra hasta el " + K.fechaMedia(pc.proximo, hoy) + "." :
+          "Queda pendiente su pago del " + K.fechaMedia(pc.periodoPagado, hoy) + ".") : "";
+      }
+      ini.oninput = vista; ini.onchange = vista; ya.onchange = vista; vista();
       async function guardar(btn, seguir) {
         var v = ini.value, mt = h.querySelector("#kMonto").value.replace(/[$,\s]/g, ""), m = mt === "" ? null : Number(mt);
         if (m !== null && !(m >= 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 600", true);
         if (m === 0) m = null; // $0 = sin monto
         var datos = { cobro_inicio: v || null, cobro_monto: m };
-        if (v !== (c.cobro_inicio || "")) { datos.cobro_proximo = v ? K.siguienteVencimiento(v, hoy) : null; if (!v) datos.pago_avisado = null; }
+        var pc = v ? calculo(v) : { proximo: null, periodoPagado: null };
+        if (v !== (c.cobro_inicio || "")) { datos.cobro_proximo = pc.proximo; if (!v || pc.periodoPagado) datos.pago_avisado = null; }
         btn.disabled = true;
         try {
-          await DB.upd("clientes", c.id, datos);
+          // Si ya pagó este mes, se anota ese pago (historial y «Cobrado este mes» cuadran)
+          var pago = null;
+          if (pc.periodoPagado && datos.cobro_proximo) pago = await DB.ins("pagos", { entrenador_id: c.entrenador_id || eid(), cliente_id: c.id, periodo: pc.periodoPagado, monto: m, pagado_el: hoy });
+          try { await DB.upd("clientes", c.id, datos); }
+          catch (e1) { if (pago) { try { await DB.del("pagos", pago.id); } catch (e2) {} } throw e1; }
           if (m) { try { localStorage.setItem("pulso_ult_monto_" + eid(), String(m)); } catch (e) {} }
           cerrar(); UI.aviso("Mensualidad de " + primerNombre(c) + " guardada ✓");
           await A().recargarEnSitio();

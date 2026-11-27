@@ -173,4 +173,31 @@ Mes simulado: 5 por vencer, 3 vencidos y 2 por confirmar. Inicio muestra los 6 m
 ## El prompt no decía…
 - Qué contar como «toque» en el selector de fecha → 2 (abrirlo y elegir).
 - Cómo entrar como admin en el demo → se le dieron datos inventados al panel (`window.__adminDemo`) solo durante la prueba; no queda en el código.
-- Que, si todos usan la fecha propuesta (hoy), los 30 quedan «vence hoy» el primer día → es correcto si de verdad pagan hoy; si no, el profe cambia la fecha (+2 toques por alumno, ya contados en la tabla).
+- Que, si todos usan la fecha propuesta (hoy), los 30 quedan «vence hoy» el primer día → **lo corrigió el arreglo de abajo**.
+
+## Arreglo posterior · «Ya pagó este mes» (versión `20261127c`)
+**Error (lo detectó la revisión de la sesión de planificación):** si el profe configuraba a sus alumnos con la fecha propuesta (hoy), todos quedaban «vence hoy». El primer día les llegaba a los 30 el correo de cobro y salían como pendientes, aunque ya hubieran pagado.
+
+**Arreglo:**
+- La hoja de mensualidad tiene la casilla **«Ya pagó este mes»**. Aparece solo al poner o cambiar la fecha de inicio, y solo si esa fecha es hoy o anterior; sale **marcada** por defecto.
+- **Marcada:** el próximo pago es el siguiente vencimiento **estrictamente después de hoy**, y se anota en `pagos` el pago del último vencimiento (hoy o antes), con su monto y fecha de hoy. Así cuadran el historial y «Cobrado en noviembre». También se limpia un «Ya pagué» pendiente.
+- **Desmarcada:** se comporta como antes (primer vencimiento hoy o después; con inicio hoy queda «vence hoy», pendiente).
+- Debajo de la casilla, una línea explica qué va a pasar: «Se anota su pago del 27 de noviembre y no se le cobra hasta el 27 de diciembre» o «Queda pendiente su pago del 27 de noviembre».
+- **Editar solo el monto** de un alumno ya configurado no muestra la casilla ni anota pagos.
+- Funciona igual con «Guardar y seguir».
+- La regla vive en `COBROS.primerCobro()` (función pura). Si falla el guardado del alumno, se borra el pago recién anotado.
+
+**Comprobado:**
+- `node pruebas/cobros.test.js`: 51 de 51 (10 nuevas). Inicio hoy marcado → vence en un mes y se anota el pago de hoy. Inicio hace 10 días marcado → vence el mes siguiente y se anota ese pago. Desmarcado → vence hoy y queda «por vencer». Inicio en el futuro → la casilla no aplica. También el día 31 en febrero y el cruce de año.
+- `node pruebas/correos.test.js`: 60 de 60.
+- En `/?demo` (hoy 27 nov) con «Guardar y seguir»:
+  - Ana marcada → próximo 27 dic y pago del 27 nov de $600.
+  - Carlos desmarcado → próximo 27 nov («Por vencer») y sin pago.
+  - Elena con inicio 17 nov marcada → próximo 17 dic y pago del 17 nov.
+  - Íker con inicio 2 dic → sin casilla.
+  - «Cobrado en noviembre» = $1,200 (los 2 pagos anotados).
+  - Editar solo el monto → sin casilla y sin pago nuevo.
+  - Consola sin errores. Revisado a 375 px.
+- Nota del correo: con la casilla marcada, `cobro_proximo` queda a un mes, así que `recordatorios_del_dia` ya no incluye a esos alumnos (solo toma vencimientos entre hoy y hoy + 5). No hizo falta tocar el SQL.
+
+**Decisión:** con inicio en el pasado y la casilla **desmarcada** se conserva el comportamiento anterior (primer vencimiento desde hoy), como pidió la revisión. Si se prefiere que desmarcar signifique «debe el periodo que ya pasó» (y salga vencido), es un cambio de una línea en `primerCobro`; queda como sugerencia.

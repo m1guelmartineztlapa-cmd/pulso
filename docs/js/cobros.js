@@ -39,6 +39,27 @@
     while (f < desdeISO.slice(0, 10)) { k++; f = mesN(inicioISO, k); }
     return f;
   }
+  function sumarDias(iso, n) { var p = partes(iso), d = new Date(Date.UTC(p.a, p.m - 1, p.d + n)); return armar(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+  /* Último vencimiento que cae en hastaISO o antes (null si el inicio es posterior) */
+  function ultimoVencimiento(inicioISO, hastaISO) {
+    if (!valida(inicioISO) || inicioISO.slice(0, 10) > hastaISO.slice(0, 10)) return null;
+    var sig = siguienteVencimiento(inicioISO, sumarDias(hastaISO, 1)), p = partes(inicioISO), k = 0;
+    // el anterior a "sig" en la serie mensual del inicio
+    var a = partes(sig); k = (a.a - p.a) * 12 + (a.m - p.m) - 1;
+    return mesN(inicioISO, Math.max(0, k));
+  }
+  /* Al poner (o cambiar) la fecha de inicio:
+     - yaPago = false → como siempre: el primer vencimiento hoy o después.
+     - yaPago = true y el inicio es hoy o antes → el pago de este periodo ya está hecho:
+       se registra el último vencimiento (hoy o antes) como pagado y el próximo es el
+       siguiente vencimiento ESTRICTAMENTE después de hoy. */
+  function primerCobro(inicioISO, hoyISO, yaPago) {
+    if (!valida(inicioISO)) return { proximo: null, periodoPagado: null };
+    if (yaPago && inicioISO.slice(0, 10) <= hoyISO) {
+      return { proximo: siguienteVencimiento(inicioISO, sumarDias(hoyISO, 1)), periodoPagado: ultimoVencimiento(inicioISO, hoyISO) };
+    }
+    return { proximo: siguienteVencimiento(inicioISO, hoyISO), periodoPagado: null };
+  }
   function diasEntre(desdeISO, hastaISO) { return Math.round((ms(hastaISO) - ms(desdeISO)) / 864e5); }
   function diaAncla(c) { return c && valida(c.cobro_inicio) ? partes(c.cobro_inicio).d : null; }
   /* Fecha del siguiente pago del alumno (lo guardado; si falta, se calcula desde el inicio) */
@@ -126,7 +147,7 @@
 
   var COBROS = {
     AVISO_DIAS: AVISO_DIAS, ORDEN: ORDEN, NOMBRE: NOMBRE,
-    sumarMes: sumarMes, siguienteVencimiento: siguienteVencimiento, estadoCobro: estadoCobro, textoWhatsApp: textoWhatsApp,
+    sumarMes: sumarMes, siguienteVencimiento: siguienteVencimiento, ultimoVencimiento: ultimoVencimiento, primerCobro: primerCobro, sumarDias: sumarDias, estadoCobro: estadoCobro, textoWhatsApp: textoWhatsApp,
     diasEntre: diasEntre, diaAncla: diaAncla, proximo: proximo, montoDe: montoDe, textoMonto: textoMonto,
     fechaLarga: fechaLarga, fechaMedia: fechaMedia, fechaCorta: fechaCorta, telWhatsApp: telWhatsApp, enlaceWhatsApp: enlaceWhatsApp,
     etiqueta: etiqueta, detalle: detalle, sinCorreo: sinCorreo
