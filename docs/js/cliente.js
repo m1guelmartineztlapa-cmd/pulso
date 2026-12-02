@@ -155,7 +155,7 @@
     // Apoyo psicológico: solo si el profe lo encendió (la columna existe solo con supabase/ayuda.sql)
     var conAyuda = ent().ayuda_activa === true && !A().suplanta;
     // Discreto a propósito: una línea pequeña al final, para quien la necesite
-    if (conAyuda) html += '<p class="apoyo-link">¿Necesitas hablar con alguien? <button id="pedirAyuda" type="button">Pide una sesión gratuita con un psicólogo</button></p>';
+    if (conAyuda) html += '<div class="apoyo-link"><button id="pedirAyuda" type="button">💬 ¿Días pesados? Platica con un psicólogo · 1.ª sesión gratis</button></div>';
     html += "</div>";
     app().innerHTML = html;
     UI.cargarFotos(app());
@@ -169,20 +169,21 @@
      El mensaje del alumno solo va a la base (lo ve su profe). Nunca se escribe en la consola. */
   function hojaAyuda() {
     var c = cli();
-    UI.hoja("Pedir ayuda", '<p class="apoyo-intro">Primera sesión con psicólogo gratis. Tu profe recibe tu solicitud y te contacta en privado.</p><div id="apoyoCuerpo"><div class="vacio" style="padding:12px">Cargando…</div></div>', function (h) {
+    UI.hoja("Platicar con un psicólogo", '<p class="apoyo-intro">A todos nos tocan días o semanas difíciles, y hablarlo ayuda. La primera sesión con un psicólogo es gratis y sin compromiso.</p>' +
+      '<p class="apoyo-intro">Tu profe recibe tu solicitud y te escribe en privado para agendar. Solo ve tu nombre y lo que tú quieras escribir aquí.</p><div id="apoyoCuerpo"><div class="vacio" style="padding:12px">Cargando…</div></div>', function (h) {
       var cuerpo = h.querySelector("#apoyoCuerpo");
       function listo(txt) { cuerpo.innerHTML = '<p class="apoyo-listo">' + ico("check") + esc(txt) + '</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; }
       DB.sel("solicitudes_ayuda", { cliente_id: c.id, atendida: false }, { orden: "creado", desc: true, limite: 1 }).catch(function () { return []; }).then(function (ps) {
-        if (ps.length) return listo("Ya pediste ayuda el " + UI.diaMes(ps[0].creado) + ". Tu profe te va a contactar.");
-        cuerpo.innerHTML = '<div class="form"><div class="campo"><label for="apoyoMsg">Si quieres, cuéntanos brevemente cómo te sientes (opcional)</label>' +
-          '<textarea class="entrada" id="apoyoMsg" rows="4" maxlength="1000"></textarea></div><button class="btn" id="apoyoEnviar">Pedir ayuda</button></div>';
+        if (ps.length) return listo("Ya lo pediste el " + UI.diaMes(ps[0].creado) + ". Tu profe te escribe pronto para agendar.");
+        cuerpo.innerHTML = '<div class="form"><div class="campo"><label for="apoyoMsg">Si quieres, cuéntanos algo (opcional, puedes dejarlo en blanco)</label>' +
+          '<textarea class="entrada" id="apoyoMsg" rows="3" maxlength="1000"></textarea></div><button class="btn" id="apoyoEnviar">Quiero platicar</button></div>';
         var b = cuerpo.querySelector("#apoyoEnviar");
         b.onclick = async function () {
           b.disabled = true;
           try {
             var m = cuerpo.querySelector("#apoyoMsg").value.trim();
             await DB.ins("solicitudes_ayuda", { entrenador_id: c.entrenador_id, cliente_id: c.id, mensaje: m || null });
-            listo("Listo. Tu profe te va a contactar pronto.");
+            listo("Listo, gracias por dar el paso. Tu profe te escribe pronto para agendar.");
           } catch (e) { UI.aviso("No se pudo enviar. Inténtalo de nuevo.", true); b.disabled = false; }
         };
       });
