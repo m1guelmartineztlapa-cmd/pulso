@@ -45,8 +45,8 @@
     UI.tabbar(TABS, "inicio");
     app().innerHTML = UI.cargando();
     var hoyISO = DB.hoyISO();
-    var r = await Promise.all([cargarTodo(), DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; }), DB.cobrosListos()]);
-    var cobrosOk = r[2];
+    var r = await Promise.all([cargarTodo(), DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; }), DB.cobrosListos(), cargarAyuda()]);
+    var cobrosOk = r[2], ayudas = r[3];
     var d = r[0], checkins = r[1].filter(function (x) { return x.sentir && Object.keys(x.sentir).length; });
     var activos = d.clientes.filter(function (c) { return c.activo; });
     var porIdCli = {}; d.clientes.forEach(function (c) { porIdCli[c.id] = c; });
@@ -61,6 +61,9 @@
 
     var html = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + DL[hoyD.getDay()] + " " + hoyD.getDate() + " " + MS[hoyD.getMonth()] +
       "</small><h1>Hola, " + esc(nombre) + '</h1></div><button class="btn-redondo" id="crear" aria-label="Crear">' + ico("mas") + "</button></div></section><div class=\"contenido\">";
+
+    // Solicitudes de ayuda pendientes (arriba de todo: son lo más delicado)
+    html += tarjetaAyuda(ayudas, porIdCli);
 
     // Tarjeta principal "Esta semana": entrenamientos programados contra hechos, día por día
     var hoyIdx = (hoyD.getDay() + 6) % 7, Lt = ["L", "M", "M", "J", "V", "S", "D"], DLc = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
@@ -159,6 +162,7 @@
     });
     html += "</div>";
     app().innerHTML = html;
+    enlazarAyuda(ayudas, porIdCli);
     UI.cargarFotos(app());
     if (cobs.length) enlazarFilasCobro(UI.$("#cobrosIni"), cobs, function (c) { try { sessionStorage.setItem("pulso_ficha_panel", "resumen"); } catch (e) {} A().ir("cliente/" + c.id); });
     UI.$("#crear").onclick = function () {
@@ -1290,6 +1294,10 @@
     var interruptorCorreos = "correos_auto" in e ? // la columna solo existe si ya se corrió supabase/equipo.sql
       '<div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Correos automáticos</div><div class="t2" style="white-space:normal">Recordatorio al alumno 5 días antes y aviso diario de vencidos. Apágalo si prefieres mandarlos tú por WhatsApp.</div></span>' +
       '<input type="checkbox" class="switch" id="correosAuto"' + (e.correos_auto !== false ? " checked" : "") + ' aria-label="Correos automáticos"></label></div></div>' : "";
+    // Apoyo psicológico: solo el dueño y solo si ya se corrió supabase/ayuda.sql (la columna existe)
+    var interruptorAyuda = !miembro && "ayuda_activa" in e ?
+      '<div class="lbl grupo">Alumnos</div><div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Apoyo psicológico</div><div class="t2" style="white-space:normal">Tus alumnos ven un botón para pedir ayuda. Te llega la solicitud aquí en Inicio.</div></span>' +
+      '<input type="checkbox" class="switch" id="ayudaActiva"' + (e.ayuda_activa ? " checked" : "") + ' aria-label="Apoyo psicológico"></label></div></div>' : "";
     app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + esc(e.marca || "Pulso") + "</small><h1>Ajustes</h1></div></div></section><div class=\"contenido\">" +
       (miembro ? "" :
       '<div class="lbl grupo">Tu marca</div><div class="tarjeta form">' +
@@ -1305,7 +1313,7 @@
       '<div id="grupoCobros" hidden><div class="lbl grupo">Cobros</div><div class="tarjeta form">' +
       '<p>Tus alumnos ven estos datos en el aviso de su mensualidad y en su perfil. Escríbelos una sola vez.</p>' +
       '<div class="campo"><label>Datos para pagar</label><textarea class="entrada" id="datosPago" rows="3" placeholder="Ej. Transferencia a BBVA, cuenta 0123 4567 8901 a nombre de Juan Pérez, o efectivo en el gimnasio.">' + esc(e.datos_pago || "") + "</textarea></div>" +
-      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div>' + interruptorCorreos + "</div>") +
+      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div>' + interruptorCorreos + "</div>" + interruptorAyuda) +
       '<div id="grupoEquipo" hidden></div>' +
       '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="instalarApp"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Instalar en tu celular</div><div class="t2">Tus clientes hacen lo mismo con su enlace</div></span><span class="chev">' + ico("der") + "</span></div>" +
       '<a class="item" href="#/dietas/recetario"><span class="ico"><span style="font-size:18px">📖</span></span><span class="txt"><div class="t1">Recetario</div><div class="t2">57 recetas para tus planes</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
@@ -1356,6 +1364,15 @@
       catch (er) { UI.error(er); }
       this.disabled = false;
     };
+    var swA = UI.$("#ayudaActiva");
+    if (swA) swA.onchange = async function () {
+      var si = swA.checked; swA.disabled = true;
+      try {
+        A().ent = await DB.upd("entrenadores", eid(), { ayuda_activa: si });
+        UI.aviso(si ? "Apoyo psicológico encendido ✓" : "Apoyo psicológico apagado. Tus alumnos ya no ven el botón.");
+      } catch (er) { swA.checked = !si; UI.error(er); }
+      swA.disabled = false;
+    };
     var sw = UI.$("#correosAuto");
     if (sw) sw.onchange = async function () {
       var si = sw.checked; sw.disabled = true;
@@ -1366,6 +1383,45 @@
       sw.disabled = false;
     };
   };
+
+  /* ───────── Solicitudes de ayuda (apoyo psicológico) ─────────
+     Las ven el profe y los miembros de su equipo. Si aún no se corrió supabase/ayuda.sql, no aparece nada. */
+  async function cargarAyuda() {
+    try {
+      if (!(await DB.ayudaLista())) return [];
+      return await DB.sel("solicitudes_ayuda", { entrenador_id: eid() }, { orden: "creado", desc: true, limite: 300 });
+    } catch (e) { return []; }
+  }
+  function telWa(t) { t = String(t || "").replace(/\D/g, ""); return t.length === 10 ? "52" + t : t; }
+  function tarjetaAyuda(todas, porIdCli) {
+    var pend = todas.filter(function (s) { return !s.atendida && porIdCli[s.cliente_id]; });
+    if (!pend.length) return "";
+    return '<div class="tarjeta aviso-card apoyo-prof" id="ayudaIni"><h3>Solicitudes de ayuda (' + pend.length + ")</h3>" + pend.map(function (s) {
+      var c = porIdCli[s.cliente_id];
+      // La solicitud anterior más reciente del mismo alumno (la lista viene de la más nueva a la más vieja)
+      var antes = todas.find(function (x) { return x.cliente_id === s.cliente_id && x.id !== s.id && x.creado < s.creado; });
+      return '<div class="apoyo-sol"><div class="apoyo-cab">' + UI.avatarCli(c) + '<span class="txt"><div class="t1">' + esc(c.nombre) + '</div><div class="t2">Pidió ayuda el ' + esc(UI.diaMes(s.creado)) + "</div></span></div>" +
+        (s.mensaje ? '<p class="apoyo-msg">' + esc(s.mensaje) + "</p>" : '<p class="apoyo-msg gris">Sin mensaje</p>') +
+        (antes ? '<p class="apoyo-nota">Ya había pedido ayuda el ' + esc(UI.diaMes(antes.creado)) + "</p>" : "") +
+        '<div class="fila-btns"><a class="btn chico" target="_blank" rel="noopener" data-ayuda-wa="' + s.id + '">' + ico("whatsapp") + 'WhatsApp</a><button class="btn chico vidrio" data-ayuda-ok="' + s.id + '">Marcar como atendida</button></div></div>';
+    }).join("") + "</div>";
+  }
+  function enlazarAyuda(todas, porIdCli) {
+    UI.$$("[data-ayuda-wa]").forEach(function (a) {
+      var s = todas.find(function (x) { return x.id === a.dataset.ayudaWa; }), c = porIdCli[s.cliente_id];
+      var msg = "Hola " + String(c.nombre || "").split(" ")[0] + ", vi tu solicitud de apoyo. ¿Cuándo te queda bien que platiquemos para agendar tu sesión?";
+      a.href = "https://wa.me/" + telWa(c.telefono) + "?text=" + encodeURIComponent(msg);
+    });
+    UI.$$("[data-ayuda-ok]").forEach(function (b) {
+      b.onclick = async function () {
+        b.disabled = true;
+        try {
+          await DB.upd("solicitudes_ayuda", b.dataset.ayudaOk, { atendida: true, atendida_el: new Date().toISOString() });
+          UI.aviso("Marcada como atendida ✓"); A().recargarEnSitio();
+        } catch (er) { UI.error(er); b.disabled = false; }
+      };
+    });
+  }
 
   /* ───────── Equipo: varios profes con los mismos alumnos ───────── */
   function esMiembro() { return !!(A().equipo && A().equipo.rol === "miembro"); }

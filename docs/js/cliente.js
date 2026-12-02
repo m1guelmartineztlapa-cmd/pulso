@@ -152,13 +152,42 @@
         '</span><div><h3>Tu semana en números 📊</h3><p>' + semana + (semana === 1 ? " entrenamiento" : " entrenamientos") + (volS ? " · " + Math.round(volS).toLocaleString("es-MX") + " kg levantados" : "") +
         ". Toca para ver tu resumen completo.</p></div></div></a>";
     }
+    // Apoyo psicológico: solo si el profe lo encendió (la columna existe solo con supabase/ayuda.sql)
+    var conAyuda = ent().ayuda_activa === true && !A().suplanta;
+    if (conAyuda) html += '<button class="tarjeta apoyo-card" id="pedirAyuda" type="button"><div class="promo"><span class="rut-ico apoyo-ico">' + ico("persona") +
+      '</span><div style="flex:1;min-width:0"><h3>¿No te sientes bien?</h3><p>Pide ayuda: la primera sesión con psicólogo es gratis</p></div><span class="chev">' + ico("der") + "</span></div></button>";
     html += "</div>";
     app().innerHTML = html;
     UI.cargarFotos(app());
     enlazarCobro();
+    if (conAyuda) UI.$("#pedirAyuda").onclick = hojaAyuda;
     var tb = UI.$(".tarea.t-bien");
     if (tb && !(al && al.sentir)) tb.addEventListener("click", function () { try { sessionStorage.setItem("pulso_abrir_sentir", "1"); } catch (e) {} });
   };
+
+  /* ───────── Pedir ayuda (primera sesión con psicólogo gratis) ─────────
+     El mensaje del alumno solo va a la base (lo ve su profe). Nunca se escribe en la consola. */
+  function hojaAyuda() {
+    var c = cli();
+    UI.hoja("Pedir ayuda", '<p class="apoyo-intro">Primera sesión con psicólogo gratis. Tu profe recibe tu solicitud y te contacta en privado.</p><div id="apoyoCuerpo"><div class="vacio" style="padding:12px">Cargando…</div></div>', function (h) {
+      var cuerpo = h.querySelector("#apoyoCuerpo");
+      function listo(txt) { cuerpo.innerHTML = '<p class="apoyo-listo">' + ico("check") + esc(txt) + '</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; }
+      DB.sel("solicitudes_ayuda", { cliente_id: c.id, atendida: false }, { orden: "creado", desc: true, limite: 1 }).catch(function () { return []; }).then(function (ps) {
+        if (ps.length) return listo("Ya pediste ayuda el " + UI.diaMes(ps[0].creado) + ". Tu profe te va a contactar.");
+        cuerpo.innerHTML = '<div class="form"><div class="campo"><label for="apoyoMsg">Si quieres, cuéntanos brevemente cómo te sientes (opcional)</label>' +
+          '<textarea class="entrada" id="apoyoMsg" rows="4" maxlength="1000"></textarea></div><button class="btn" id="apoyoEnviar">Pedir ayuda</button></div>';
+        var b = cuerpo.querySelector("#apoyoEnviar");
+        b.onclick = async function () {
+          b.disabled = true;
+          try {
+            var m = cuerpo.querySelector("#apoyoMsg").value.trim();
+            await DB.ins("solicitudes_ayuda", { entrenador_id: c.entrenador_id, cliente_id: c.id, mensaje: m || null });
+            listo("Listo. Tu profe te va a contactar pronto.");
+          } catch (e) { UI.aviso("No se pudo enviar. Inténtalo de nuevo.", true); b.disabled = false; }
+        };
+      });
+    });
+  }
 
   /* ───────── Mensualidad del alumno (solo lectura; «Ya pagué» avisa al profe) ───────── */
   function frasePago(ec) {

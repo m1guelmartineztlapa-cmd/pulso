@@ -141,6 +141,13 @@
     if (d.toDateString() === ayer.toDateString()) return "Ayer";
     return d.getDate() + " " + MESES[d.getMonth()] + (d.getFullYear() !== hoy.getFullYear() ? " " + d.getFullYear() : "");
   };
+  // «1 de diciembre» (con año si no es el actual). Para frases como «Ya pediste ayuda el …»
+  var MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  UI.diaMes = function (iso) {
+    if (!iso) return "";
+    var d = new Date(iso.length <= 10 ? iso + "T12:00:00" : iso);
+    return d.getDate() + " de " + MESES_L[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? " de " + d.getFullYear() : "");
+  };
   UI.diasTxt = function (dias) {
     if (!dias || !dias.length) return "Sin días fijos";
     if (dias.length === 7) return "Todos los días";

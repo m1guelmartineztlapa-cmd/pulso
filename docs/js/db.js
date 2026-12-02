@@ -101,12 +101,16 @@
   var ENT = "00000000-0000-4000-8000-000000000001";
   var USR_CLI = "00000000-0000-4000-8000-000000000002";
   var ENT2 = "00000000-0000-4000-8000-000000000003"; // segundo profe de demo (cuenta vacía, para probar Equipo)
-  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos", "equipo_miembros"];
+  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos", "equipo_miembros", "solicitudes_ayuda"];
   function semillaEquipo(t) {
     var e = t.entrenadores.find(function (x) { return x.id === ENT; });
     if (e && e.correos_auto === undefined) e.correos_auto = true;
     if (!t.entrenadores.some(function (x) { return x.id === ENT2; }))
       t.entrenadores.push({ id: ENT2, nombre: "Profe Dos", marca: "Pulso", logo_url: null, color: "#3B7BFF", correos_auto: true, creado: new Date().toISOString() });
+  }
+  // «Apoyo psicológico» (supabase/ayuda.sql): encendido para el profe demo, apagado para el segundo; sin solicitudes de ejemplo
+  function semillaAyuda(t) {
+    t.entrenadores.forEach(function (x) { if (x.ayuda_activa === undefined) x.ayuda_activa = x.id === ENT; });
   }
 
   /* Mensualidades de ejemplo: Ana vence en 3 días ($600, con 2 pagos anteriores),
@@ -174,6 +178,7 @@
       { id: uuid(), entrenador_id: ENT, cliente_id: c1.id, fecha: hoyISO(), peso: 62.5, cintura: 71, cadera: 97, pecho: 88, brazo: 28.5, pierna: 55.5, grasa: 24, foto_path: null, nota: "", creado: ahora });
     semillaCobros(t);
     semillaEquipo(t);
+    semillaAyuda(t);
     return { tablas: t, usuario: null, archivos: {} };
   }
 
@@ -185,6 +190,7 @@
     TABLAS.forEach(function (t) { if (!est.tablas[t]) est.tablas[t] = []; });
     if (sinPagos) semillaCobros(est.tablas); // demo guardado de una versión anterior: le agrega los cobros de ejemplo
     semillaEquipo(est.tablas);                 // y el segundo profe de demo
+    semillaAyuda(est.tablas);
     function guardar() { try { localStorage.setItem(LLAVE, JSON.stringify(est)); } catch (e) { /* sin espacio: seguimos en memoria */ } }
     guardar();
     function coincide(f, filtro) {
@@ -213,7 +219,15 @@
       var k = Object.keys(cambios || {}).find(function (x) { return CAMPOS_EQUIPO.indexOf(x) >= 0; });
       if (k) throw new Error("Could not find the '" + k + "' column of '" + tabla + "' in the schema cache");
     }
+    // Prueba: "pulso_simular_sin_ayuda" = "1" = todavía no se corrió supabase/ayuda.sql
+    function sinAyuda() { try { return localStorage.getItem("pulso_simular_sin_ayuda") === "1"; } catch (e) { return false; } }
+    function revisarAyuda(tabla, cambios) {
+      if (!sinAyuda()) return;
+      if (tabla === "solicitudes_ayuda") throw new Error('relation "public.solicitudes_ayuda" does not exist');
+      if (cambios && "ayuda_activa" in cambios) throw new Error("Could not find the 'ayuda_activa' column of '" + tabla + "' in the schema cache");
+    }
     function quitarCobro(filas) {
+      if (sinAyuda()) filas.forEach(function (f) { delete f.ayuda_activa; });
       if (sinSQL()) filas.forEach(function (f) { CAMPOS_COBRO.forEach(function (k) { delete f[k]; }); });
       if (sinEquipo()) filas.forEach(function (f) { CAMPOS_EQUIPO.forEach(function (k) { delete f[k]; }); });
       return filas;
@@ -286,7 +300,7 @@
       reiniciar: function () { est = semilla(); guardar(); },
       sel: async function (tabla, filtro, o) {
         o = o || {};
-        revisarSQL(tabla, filtro); revisarEquipo(tabla, filtro);
+        revisarSQL(tabla, filtro); revisarEquipo(tabla, filtro); revisarAyuda(tabla, filtro);
         var filas = est.tablas[tabla].filter(function (f) { return coincide(f, filtro); });
         if (o.desde) filas = filas.filter(function (f) { return f[o.desde[0]] >= o.desde[1]; });
         filas = ordenar(filas, o);
@@ -297,7 +311,7 @@
       miCliente: async function (uid) { return await this.uno("clientes", { user_id: uid }); },
       cambiarMiFoto: async function (ruta) { var c = await this.uno("clientes", { user_id: est.usuario.id }); if (c) await this.upd("clientes", c.id, { foto_path: ruta }); },
       ins: async function (tabla, fila) {
-        revisarSQL(tabla, fila); revisarEquipo(tabla, fila);
+        revisarSQL(tabla, fila); revisarEquipo(tabla, fila); revisarAyuda(tabla, fila);
         var ahora = new Date().toISOString();
         var n = Object.assign({ id: uuid(), creado: ahora }, fila);
         var uid = est.usuario && est.usuario.id;
@@ -308,11 +322,19 @@
         if (tabla === "clientes") { if (!n.codigo) n.codigo = Math.random().toString(16).slice(2, 14); if (n.activo === undefined) n.activo = true; if (n.user_id === undefined) n.user_id = null; }
         if (tabla === "rutinas") { n.actualizado = ahora; if (!n.bloques) n.bloques = []; }
         if (tabla === "sesiones" && !n.fecha) n.fecha = hoyISO();
+        if (tabla === "solicitudes_ayuda") {
+          // Igual que las reglas de supabase/ayuda.sql: solo el propio alumno, para su profe y con «Apoyo psicológico» encendido
+          var yoCli = est.tablas.clientes.find(function (x) { return x.user_id === uid; });
+          var suProfe = yoCli && est.tablas.entrenadores.find(function (x) { return x.id === yoCli.entrenador_id; });
+          if (!yoCli || n.cliente_id !== yoCli.id || n.entrenador_id !== yoCli.entrenador_id || !suProfe || !suProfe.ayuda_activa)
+            throw new Error('new row violates row-level security policy for table "solicitudes_ayuda"');
+          n.mensaje = n.mensaje || null; n.atendida = false; n.atendida_el = null;
+        }
         if (tabla === "medidas" && !n.fecha) n.fecha = hoyISO();
         est.tablas[tabla].push(n); guardar(); return JSON.parse(JSON.stringify(n));
       },
       upd: async function (tabla, id, cambios) {
-        revisarSQL(tabla, cambios); revisarEquipo(tabla, cambios);
+        revisarSQL(tabla, cambios); revisarEquipo(tabla, cambios); revisarAyuda(tabla, cambios);
         var f = est.tablas[tabla].find(function (x) { return x.id === id; });
         if (!f) throw new Error("No encontrado");
         // Igual que las reglas de la base: la fila de un entrenador solo la cambia él mismo (o el admin)
@@ -322,7 +344,7 @@
       del: async function (tabla, id) {
         revisarSQL(tabla);
         est.tablas[tabla] = est.tablas[tabla].filter(function (x) { return x.id !== id; });
-        if (tabla === "clientes") ["asignaciones", "sesiones", "medidas", "pagos"].forEach(function (t) { est.tablas[t] = est.tablas[t].filter(function (x) { return x.cliente_id !== id; }); });
+        if (tabla === "clientes") ["asignaciones", "sesiones", "medidas", "pagos", "solicitudes_ayuda"].forEach(function (t) { est.tablas[t] = est.tablas[t].filter(function (x) { return x.cliente_id !== id; }); });
         if (tabla === "rutinas") est.tablas.asignaciones = est.tablas.asignaciones.filter(function (x) { return x.rutina_id !== id; });
         guardar();
       },
@@ -371,5 +393,12 @@
     if (cobrosOk !== null) return cobrosOk;
     try { await window.DB.sel("pagos", {}, { limite: 1, campos: "id" }); cobrosOk = true; } catch (e) { cobrosOk = false; }
     return cobrosOk;
+  };
+  // ¿Ya existe lo de supabase/ayuda.sql? Si no, «Pedir ayuda» y las solicitudes se esconden (sin errores).
+  var ayudaOk = null;
+  window.DB.ayudaLista = async function () {
+    if (ayudaOk !== null) return ayudaOk;
+    try { await window.DB.sel("solicitudes_ayuda", {}, { limite: 1, campos: "id" }); ayudaOk = true; } catch (e) { ayudaOk = false; }
+    return ayudaOk;
   };
 })();

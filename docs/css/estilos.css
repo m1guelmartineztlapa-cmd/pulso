@@ -1019,3 +1019,25 @@ input.switch:checked::after{transform:translateX(20px)}
 .cob-cab .tag{flex:none;white-space:nowrap}
 .tarjeta .cob-espera,.hoja .cob-espera{color:var(--ok)}
 .cob-fila .t1{white-space:normal;line-height:1.25;overflow-wrap:anywhere}
+
+/* ───────── Pedir ayuda (apoyo psicológico) ───────── */
+.apoyo-card{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.apoyo-card h3{margin:0 0 2px}
+.apoyo-card p{margin:0;color:var(--suave);font-size:14px;line-height:1.35}
+.apoyo-ico{background:color-mix(in srgb,var(--suave) 22%,var(--card))}
+.apoyo-intro{margin:0 0 14px;color:var(--suave);line-height:1.4}
+.apoyo-listo{display:flex;gap:8px;align-items:flex-start;margin:0 0 16px;font-weight:600;color:var(--ok);line-height:1.4}
+.apoyo-listo svg{width:18px;height:18px;flex:none;margin-top:2px}
+.apoyo-prof h3{margin:0 0 4px}
+.apoyo-sol{padding:14px 0 0;margin-top:14px;border-top:1px solid var(--linea)}
+.apoyo-sol:first-of-type{border-top:0;margin-top:6px;padding-top:4px}
+.apoyo-cab{display:flex;gap:12px;align-items:center}
+.apoyo-cab .txt{flex:1;min-width:0}
+.apoyo-cab .t2{color:var(--suave);font-size:13.5px}
+.apoyo-msg{margin:10px 0 0;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}
+.apoyo-msg.gris{color:var(--suave);font-style:italic}
+.apoyo-nota{margin:8px 0 0;font-size:13.5px;font-weight:600;color:var(--ambar)}
+.apoyo-sol .fila-btns{margin-top:12px}
+.apoyo-sol .fila-btns .btn svg{width:18px;height:18px}
+.apoyo-sol .fila-btns{flex-wrap:wrap}
+.apoyo-sol .fila-btns .btn{flex:1 1 auto;min-width:0}
