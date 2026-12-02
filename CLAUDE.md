@@ -14,7 +14,8 @@ PWA para entrenadores (hoy, un profe de judo con ~30 alumnos) y sus alumnos: rut
   - `js/entrenador.js` vistas del profe y del admin (incluye Cobros). `js/cliente.js` vistas del alumno. `js/alimentacion.js` dietas. `js/cobros.js` lógica pura de mensualidades (también corre en Node). `js/pulido.js` gestos tipo iPhone.
   - `css/estilos.css` tema oscuro grafito. Los estilos nuevos van **al final**, en un bloque comentado.
   - `sw.js` service worker con lista `BASE` de archivos en caché.
-- `supabase/` — SQL que **Miguel pega a mano** en Supabase › SQL Editor (Claude no tiene acceso). `esquema.sql` base; los demás son añadidos (admin, alimentación, fotos, `pagos.sql`, `recordatorios.sql`).
+- `supabase/` — SQL que **Miguel pega a mano** en Supabase › SQL Editor (Claude no tiene acceso). `esquema.sql` base; los demás son añadidos (admin, alimentación, fotos, `pagos.sql`, `recordatorios.sql`, `equipo.sql`, `equipo-admin.sql`).
+- **Equipo:** varios profes con los mismos alumnos (`equipo_miembros`, `es_mi_equipo()`, políticas `p_equipo_*`). El miembro trabaja con el `entrenador_id` del dueño vía `window.__suplanta`. `entrenadores.correos_auto` apaga los correos de un profe. En uso: el profe de judo (dueño) y su pareja (miembro), con correos apagados. Para probar permisos como otro usuario sin su contraseña: en el SQL Editor, `set_config('request.jwt.claims', …)` + `set_config('role','authenticated', true)`.
 - `apps-script/` — programa de Google que manda los correos diarios desde el Gmail de Pulso. Miguel lo pega en script.google.com (guía en `plan/GUIA-CORREOS.md`).
 - `pruebas/` — pruebas en Node sin dependencias: `cobros.test.js` (fechas y estados) y `correos.test.js` (Apps Script simulado; también guarda ejemplos HTML en `pruebas/salida/`).
 - `plan/` — planes, prompts e informes de trabajo (`INFORME-EJECUCION.md` tiene el historial de decisiones de cobros).
