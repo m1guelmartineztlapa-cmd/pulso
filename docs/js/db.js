@@ -20,6 +20,9 @@
     return filas.slice().sort(function (a, b) { return (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * s; });
   }
 
+  // Tablas cuyas filas llevan entrenador_id (las que el profe crea)
+  var TABLAS_ENT = ["clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos"];
+
   /* ───────────── Supabase ───────────── */
   function motorSupabase() {
     var sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {
@@ -52,7 +55,8 @@
       },
       uno: async function (tabla, filtro) { var f = await this.sel(tabla, filtro, { limite: 1 }); return f[0] || null; },
       ins: async function (tabla, fila) {
-        if (window.__suplanta && ["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim", "pagos"].indexOf(tabla) >= 0 && !fila.entrenador_id) fila = Object.assign({ entrenador_id: window.__suplanta }, fila);
+        // Admin dentro de otra cuenta o profe de un equipo: lo nuevo se guarda bajo el entrenador que se está viendo
+        if (window.__suplanta && TABLAS_ENT.indexOf(tabla) >= 0 && !fila.entrenador_id) fila = Object.assign({ entrenador_id: window.__suplanta }, fila);
         return r(await sb.from(tabla).insert(fila).select().single());
       },
       upd: async function (tabla, id, cambios) { return r(await sb.from(tabla).update(cambios).eq("id", id).select().single()); },
@@ -96,7 +100,14 @@
   var LLAVE = "pulso_demo_v1";
   var ENT = "00000000-0000-4000-8000-000000000001";
   var USR_CLI = "00000000-0000-4000-8000-000000000002";
-  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos"];
+  var ENT2 = "00000000-0000-4000-8000-000000000003"; // segundo profe de demo (cuenta vacía, para probar Equipo)
+  var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos", "equipo_miembros"];
+  function semillaEquipo(t) {
+    var e = t.entrenadores.find(function (x) { return x.id === ENT; });
+    if (e && e.correos_auto === undefined) e.correos_auto = true;
+    if (!t.entrenadores.some(function (x) { return x.id === ENT2; }))
+      t.entrenadores.push({ id: ENT2, nombre: "Profe Dos", marca: "Pulso", logo_url: null, color: "#3B7BFF", correos_auto: true, creado: new Date().toISOString() });
+  }
 
   /* Mensualidades de ejemplo: Ana vence en 3 días ($600, con 2 pagos anteriores),
      Carlos venció hace 4 días (sin monto) y Sofía no tiene fecha. */
@@ -162,6 +173,7 @@
     t.medidas.push({ id: uuid(), entrenador_id: ENT, cliente_id: c1.id, fecha: hoyISO(new Date(Date.now() - 20 * 864e5)), peso: 64, cintura: 74, cadera: 98, pecho: 88, brazo: 28, pierna: 55, grasa: 26, foto_path: null, nota: "", creado: ahora },
       { id: uuid(), entrenador_id: ENT, cliente_id: c1.id, fecha: hoyISO(), peso: 62.5, cintura: 71, cadera: 97, pecho: 88, brazo: 28.5, pierna: 55.5, grasa: 24, foto_path: null, nota: "", creado: ahora });
     semillaCobros(t);
+    semillaEquipo(t);
     return { tablas: t, usuario: null, archivos: {} };
   }
 
@@ -172,6 +184,7 @@
     var sinPagos = !est.tablas.pagos;
     TABLAS.forEach(function (t) { if (!est.tablas[t]) est.tablas[t] = []; });
     if (sinPagos) semillaCobros(est.tablas); // demo guardado de una versión anterior: le agrega los cobros de ejemplo
+    semillaEquipo(est.tablas);                 // y el segundo profe de demo
     function guardar() { try { localStorage.setItem(LLAVE, JSON.stringify(est)); } catch (e) { /* sin espacio: seguimos en memoria */ } }
     guardar();
     function coincide(f, filtro) {
@@ -191,8 +204,62 @@
       var k = Object.keys(cambios || {}).find(function (x) { return CAMPOS_COBRO.indexOf(x) >= 0; });
       if (k) throw new Error("Could not find the '" + k + "' column of '" + tabla + "' in the schema cache");
     }
-    function quitarCobro(filas) { if (sinSQL()) filas.forEach(function (f) { CAMPOS_COBRO.forEach(function (k) { delete f[k]; }); }); return filas; }
-    var USUARIOS = { "entrenador@demo": { id: ENT, email: "entrenador@demo" }, "cliente@demo": { id: USR_CLI, email: "cliente@demo" } };
+    // Prueba: "pulso_simular_sin_equipo" = "1" (o la de pagos) = todavía no se corrió supabase/equipo.sql
+    var CAMPOS_EQUIPO = ["correos_auto", "codigo_equipo"];
+    function sinEquipo() { try { return sinSQL() || localStorage.getItem("pulso_simular_sin_equipo") === "1"; } catch (e) { return false; } }
+    function revisarEquipo(tabla, cambios) {
+      if (!sinEquipo()) return;
+      if (tabla === "equipo_miembros") throw new Error('relation "public.equipo_miembros" does not exist');
+      var k = Object.keys(cambios || {}).find(function (x) { return CAMPOS_EQUIPO.indexOf(x) >= 0; });
+      if (k) throw new Error("Could not find the '" + k + "' column of '" + tabla + "' in the schema cache");
+    }
+    function quitarCobro(filas) {
+      if (sinSQL()) filas.forEach(function (f) { CAMPOS_COBRO.forEach(function (k) { delete f[k]; }); });
+      if (sinEquipo()) filas.forEach(function (f) { CAMPOS_EQUIPO.forEach(function (k) { delete f[k]; }); });
+      return filas;
+    }
+    var USUARIOS = { "entrenador@demo": { id: ENT, email: "entrenador@demo" }, "cliente@demo": { id: USR_CLI, email: "cliente@demo" }, "profe2@demo": { id: ENT2, email: "profe2@demo" } };
+    function correoDe(id) { var u = Object.values(USUARIOS).find(function (x) { return x.id === id; }); return u ? u.email : ""; }
+    function codigoNuevo() { return Math.random().toString(16).slice(2, 8) + Math.random().toString(16).slice(2, 8); }
+    // Lo mismo que hacen las funciones de supabase/equipo.sql, con los mismos mensajes
+    var EQUIPO = {
+      mi_equipo: function () {
+        var yo = est.usuario && est.usuario.id; if (!yo) return null;
+        var m = est.tablas.equipo_miembros.find(function (x) { return x.user_id === yo; });
+        if (m) { var d = est.tablas.entrenadores.find(function (x) { return x.id === m.entrenador_id; }) || {}; return { rol: "miembro", entrenador_id: d.id, nombre: d.nombre, marca: d.marca }; }
+        var e = est.tablas.entrenadores.find(function (x) { return x.id === yo; }); if (!e) return null;
+        if (!e.codigo_equipo) { e.codigo_equipo = codigoNuevo(); guardar(); }
+        return { rol: "dueno", codigo: e.codigo_equipo, miembros: est.tablas.equipo_miembros.filter(function (x) { return x.entrenador_id === yo; }).map(function (x) {
+          var me = est.tablas.entrenadores.find(function (y) { return y.id === x.user_id; }) || {}; return { user_id: x.user_id, nombre: me.nombre || "", email: correoDe(x.user_id) }; }) };
+      },
+      equipo_por_codigo: function (a) {
+        var e = a.p_codigo && String(a.p_codigo).length >= 8 && est.tablas.entrenadores.find(function (x) { return x.codigo_equipo === a.p_codigo; });
+        if (!e || est.tablas.equipo_miembros.some(function (x) { return x.user_id === e.id; })) return [];
+        return [{ nombre: e.nombre, marca: e.marca, logo_url: e.logo_url, color: e.color }];
+      },
+      unirme_al_equipo: function (a) {
+        var yo = est.usuario && est.usuario.id; if (!yo) throw new Error("Inicia sesión para unirte al equipo");
+        var d = a.p_codigo && String(a.p_codigo).length >= 8 && est.tablas.entrenadores.find(function (x) { return x.codigo_equipo === a.p_codigo; });
+        if (!d || est.tablas.equipo_miembros.some(function (x) { return x.user_id === d.id; })) throw new Error("Este enlace ya no sirve. Pide uno nuevo a quien te invitó.");
+        if (d.id === yo) throw new Error("Este es el enlace de tu propio equipo. Mándaselo al otro profe.");
+        var act = est.tablas.equipo_miembros.find(function (x) { return x.user_id === yo; });
+        if (act && act.entrenador_id === d.id) return EQUIPO.mi_equipo();
+        if (act) throw new Error("Ya eres parte de otro equipo. Sal de ese equipo primero (Ajustes › Equipo).");
+        if (est.tablas.clientes.some(function (x) { return x.user_id === yo; })) throw new Error("Esta cuenta es de alumno. Para unirte al equipo usa una cuenta de entrenador.");
+        if (est.tablas.clientes.some(function (x) { return x.entrenador_id === yo; })) throw new Error("Tu cuenta ya tiene alumnos propios y no se puede unir a otro equipo. Usa una cuenta sin alumnos.");
+        if (est.tablas.equipo_miembros.some(function (x) { return x.entrenador_id === yo; })) throw new Error("Tu cuenta ya tiene otros profes en su equipo, así que no se puede unir a otro.");
+        if (!est.tablas.entrenadores.some(function (x) { return x.id === yo; })) est.tablas.entrenadores.push({ id: yo, nombre: "", marca: "Pulso", logo_url: null, color: "#2F6BFF", correos_auto: true, creado: new Date().toISOString() });
+        est.tablas.equipo_miembros.push({ user_id: yo, entrenador_id: d.id, creado: new Date().toISOString() }); guardar();
+        return EQUIPO.mi_equipo();
+      },
+      salir_del_equipo: function () { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return x.user_id !== yo; }); guardar(); return null; },
+      quitar_del_equipo: function (a) { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return !(x.entrenador_id === yo && x.user_id === a.p_user); }); guardar(); return null; },
+      nuevo_codigo_equipo: function () {
+        var yo = est.usuario && est.usuario.id, e = est.tablas.entrenadores.find(function (x) { return x.id === yo; });
+        if (!e || est.tablas.equipo_miembros.some(function (x) { return x.user_id === yo; })) throw new Error("Solo el dueño de la cuenta puede cambiar el enlace");
+        e.codigo_equipo = codigoNuevo(); guardar(); return e.codigo_equipo;
+      }
+    };
     var oyentes = [];
     function avisar(ev) { oyentes.forEach(function (fn) { fn(ev); }); }
     return {
@@ -214,7 +281,7 @@
       reiniciar: function () { est = semilla(); guardar(); },
       sel: async function (tabla, filtro, o) {
         o = o || {};
-        revisarSQL(tabla, filtro);
+        revisarSQL(tabla, filtro); revisarEquipo(tabla, filtro);
         var filas = est.tablas[tabla].filter(function (f) { return coincide(f, filtro); });
         if (o.desde) filas = filas.filter(function (f) { return f[o.desde[0]] >= o.desde[1]; });
         filas = ordenar(filas, o);
@@ -225,12 +292,12 @@
       miCliente: async function (uid) { return await this.uno("clientes", { user_id: uid }); },
       cambiarMiFoto: async function (ruta) { var c = await this.uno("clientes", { user_id: est.usuario.id }); if (c) await this.upd("clientes", c.id, { foto_path: ruta }); },
       ins: async function (tabla, fila) {
-        revisarSQL(tabla, fila);
+        revisarSQL(tabla, fila); revisarEquipo(tabla, fila);
         var ahora = new Date().toISOString();
         var n = Object.assign({ id: uuid(), creado: ahora }, fila);
         var uid = est.usuario && est.usuario.id;
-        if (tabla === "entrenadores") n.id = fila.id || uid;
-        if (["clientes", "ejercicios", "rutinas", "asignaciones", "planes_alim", "asig_alim", "pagos"].indexOf(tabla) >= 0 && !n.entrenador_id) n.entrenador_id = uid;
+        if (tabla === "entrenadores") { n.id = fila.id || uid; if (n.correos_auto === undefined) n.correos_auto = true; }
+        if (TABLAS_ENT.indexOf(tabla) >= 0 && !n.entrenador_id) n.entrenador_id = window.__suplanta || uid;
         if (tabla === "pagos" && !n.pagado_el) n.pagado_el = hoyISO();
         if (tabla === "planes_alim") n.actualizado = ahora;
         if (tabla === "clientes") { if (!n.codigo) n.codigo = Math.random().toString(16).slice(2, 14); if (n.activo === undefined) n.activo = true; if (n.user_id === undefined) n.user_id = null; }
@@ -240,9 +307,11 @@
         est.tablas[tabla].push(n); guardar(); return JSON.parse(JSON.stringify(n));
       },
       upd: async function (tabla, id, cambios) {
-        revisarSQL(tabla, cambios);
+        revisarSQL(tabla, cambios); revisarEquipo(tabla, cambios);
         var f = est.tablas[tabla].find(function (x) { return x.id === id; });
         if (!f) throw new Error("No encontrado");
+        // Igual que las reglas de la base: la fila de un entrenador solo la cambia él mismo (o el admin)
+        if (tabla === "entrenadores" && id !== (est.usuario && est.usuario.id) && !window.__adminDemo) throw new Error("No tienes permiso para cambiar estos datos");
         Object.assign(f, cambios); guardar(); return quitarCobro([JSON.parse(JSON.stringify(f))])[0];
       },
       del: async function (tabla, id) {
@@ -269,6 +338,10 @@
           var yo = est.usuario && est.tablas.clientes.find(function (x) { return x.user_id === est.usuario.id; });
           if (yo && yo.cobro_proximo) { yo.pago_avisado = new Date().toISOString(); guardar(); }
           return null;
+        }
+        if (EQUIPO[nombre]) {
+          if (sinEquipo()) throw new Error("Could not find the function public." + nombre + " in the schema cache");
+          return EQUIPO[nombre](args || {});
         }
         throw new Error("Función desconocida: " + nombre);
       },

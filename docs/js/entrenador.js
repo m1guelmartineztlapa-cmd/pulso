@@ -55,7 +55,9 @@
     var cumple = metaSem ? Math.min(100, Math.round(semana.length / metaSem * 100)) : null;
     var pendientes = activos.filter(function (c) { return !c.user_id; });
     var DL = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"], MS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"], hoyD = new Date();
-    var nombre = ((A().ent.nombre || A().ent.marca || "Profe") + "").split(" ")[0];
+    // En un equipo, cada profe ve su propio nombre (A().yo = su fila de entrenador), no el del dueño
+    var quien = esMiembro() && A().yo ? A().yo : A().ent;
+    var nombre = ((quien.nombre || (esMiembro() ? "" : quien.marca) || "Profe") + "").split(" ")[0];
 
     var html = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + DL[hoyD.getDay()] + " " + hoyD.getDate() + " " + MS[hoyD.getMonth()] +
       "</small><h1>Hola, " + esc(nombre) + '</h1></div><button class="btn-redondo" id="crear" aria-label="Crear">' + ico("mas") + "</button></div></section><div class=\"contenido\">";
@@ -673,7 +675,7 @@
     var html = cab + '<h1 class="titulo-pag">Cobros</h1><p class="sub-pag">' + lista.length + (lista.length === 1 ? " alumno activo" : " alumnos activos") + (nVenc ? " · " + nVenc + (nVenc === 1 ? " vencido" : " vencidos") : "") + "</p></section><div class=\"contenido\">";
     if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b></div></div>";
     html += '<p class="ayuda" id="lineaCorreos" hidden>Pulso le manda un correo a cada alumno 5 días antes. Si se vence, te avisamos por correo.</p>';
-    if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
+    if (!datosPago() && !esMiembro()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
     var sinFecha = lista.filter(function (x) { return x.e.estado === "sin"; }).map(function (x) { return x.c; });
     // Primera vez: nadie tiene fecha todavía → explicar qué hacer antes de la lista
     if (sinFecha.length && sinFecha.length === lista.length) html += '<div class="tarjeta"><h3>Empieza aquí</h3><p>Toca a tu primer alumno, revisa la fecha en que empezó a pagar y su monto, y usa «Guardar y seguir» para pasar al siguiente. Pulso calcula cada mes quién está por pagar.</p></div>';
@@ -693,7 +695,9 @@
       hojaCobro(c, sinFecha.slice(i + 1).concat(sinFecha.slice(0, i))); // sigue con los que faltan
     });
     // La línea de correos solo sale si el programa de correos corrió en los últimos 3 días (en el demo, siempre)
-    (DB.modo === "demo" ? Promise.resolve(true) : DB.rpc("correos_activos", {})).then(function (si) { var l = UI.$("#lineaCorreos"); if (si === true && l) l.hidden = false; }).catch(function () {});
+    // y si el dueño de la cuenta no apagó los correos automáticos (Ajustes › Cobros)
+    if (A().ent.correos_auto !== false)
+      (DB.modo === "demo" ? Promise.resolve(true) : DB.rpc("correos_activos", {})).then(function (si) { var l = UI.$("#lineaCorreos"); if (si === true && l) l.hidden = false; }).catch(function () {});
   };
   /* Sección «Mensualidad» en la ficha del alumno */
   async function pintarCobroCli(c) {
@@ -1281,8 +1285,13 @@
   var COLORES = ["#3B7BFF", "#1E40AF", "#0EA5E9", "#6366F1", "#7C3AED", "#14B8A6", "#22C55E", "#FF7A59", "#DB2777", "#64748B"];
   V.ajustes = async function (seccion) {
     UI.tabbar(TABS, "ajustes");
-    var e = A().ent;
+    var e = A().ent, miembro = esMiembro();
+    // El miembro de un equipo no ve ni cambia la marca, el logo, los datos de pago ni los correos del dueño
+    var interruptorCorreos = "correos_auto" in e ? // la columna solo existe si ya se corrió supabase/equipo.sql
+      '<div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Correos automáticos</div><div class="t2" style="white-space:normal">Recordatorio al alumno 5 días antes y aviso diario de vencidos. Apágalo si prefieres mandarlos tú por WhatsApp.</div></span>' +
+      '<input type="checkbox" class="switch" id="correosAuto"' + (e.correos_auto !== false ? " checked" : "") + ' aria-label="Correos automáticos"></label></div></div>' : "";
     app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + esc(e.marca || "Pulso") + "</small><h1>Ajustes</h1></div></div></section><div class=\"contenido\">" +
+      (miembro ? "" :
       '<div class="lbl grupo">Tu marca</div><div class="tarjeta form">' +
       '<p>Tus clientes ven tu logo, tu nombre de marca y tu color en su app.</p>' +
       '<div style="display:flex;align-items:center;gap:14px"><div class="avatar grande" id="logoPrev">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.marca))) +
@@ -1296,7 +1305,8 @@
       '<div id="grupoCobros" hidden><div class="lbl grupo">Cobros</div><div class="tarjeta form">' +
       '<p>Tus alumnos ven estos datos en el aviso de su mensualidad y en su perfil. Escríbelos una sola vez.</p>' +
       '<div class="campo"><label>Datos para pagar</label><textarea class="entrada" id="datosPago" rows="3" placeholder="Ej. Transferencia a BBVA, cuenta 0123 4567 8901 a nombre de Juan Pérez, o efectivo en el gimnasio.">' + esc(e.datos_pago || "") + "</textarea></div>" +
-      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div></div>' +
+      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div>' + interruptorCorreos + "</div>") +
+      '<div id="grupoEquipo" hidden></div>' +
       '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="instalarApp"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Instalar en tu celular</div><div class="t2">Tus clientes hacen lo mismo con su enlace</div></span><span class="chev">' + ico("der") + "</span></div>" +
       '<a class="item" href="#/dietas/recetario"><span class="ico"><span style="font-size:18px">📖</span></span><span class="txt"><div class="t1">Recetario</div><div class="t2">57 recetas para tus planes</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
       '<div class="lbl grupo">Cuenta</div>' +
@@ -1308,6 +1318,10 @@
       UI.hoja("Instalar en tu celular", '<div class="lista" style="margin:0 -18px"><div class="item"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">iPhone</div><div class="t2" style="white-space:normal">En Safari, toca Compartir y luego «Agregar a pantalla de inicio».</div></span></div>' +
         '<div class="item"><span class="ico">' + ico("puntos") + '</span><span class="txt"><div class="t1">Android</div><div class="t2" style="white-space:normal">En Chrome, abre el menú ⋮ y toca «Instalar app».</div></span></div></div>');
     };
+    UI.$("#salir").onclick = function () { A().salir(); };
+    if (DB.modo === "supabase") DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
+    pintarEquipo();
+    if (miembro) return;
     var color = e.color;
     UI.$$("#colores [data-c]").forEach(function (b) { b.onclick = function () { color = b.dataset.c; UI.aplicarMarca(color); UI.$$("#colores [data-c]").forEach(function (x) { x.classList.toggle("on", x === b); }); }; });
     UI.$("#colorLibre").oninput = function () { color = this.value; UI.aplicarMarca(color); UI.$$("#colores [data-c]").forEach(function (x) { x.classList.remove("on"); }); };
@@ -1327,7 +1341,6 @@
         UI.aviso("Guardado ✓");
       } catch (er) { UI.error(er); }
     };
-    UI.$("#salir").onclick = function () { A().salir(); };
     DB.cobrosListos().then(function (si) {
       var g = UI.$("#grupoCobros"); if (!si || !g) return;
       g.hidden = false;
@@ -1343,8 +1356,73 @@
       catch (er) { UI.error(er); }
       this.disabled = false;
     };
-    if (DB.modo === "supabase") DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
+    var sw = UI.$("#correosAuto");
+    if (sw) sw.onchange = async function () {
+      var si = sw.checked; sw.disabled = true;
+      try {
+        A().ent = await DB.upd("entrenadores", eid(), { correos_auto: si });
+        UI.aviso(si ? "Correos automáticos encendidos ✓" : "Correos automáticos apagados. Pulso ya no mandará correos de cobro.");
+      } catch (er) { sw.checked = !si; UI.error(er); }
+      sw.disabled = false;
+    };
   };
+
+  /* ───────── Equipo: varios profes con los mismos alumnos ───────── */
+  function esMiembro() { return !!(A().equipo && A().equipo.rol === "miembro"); }
+  // Sección «Equipo» de Ajustes. Solo aparece si ya se corrió supabase/equipo.sql (APP.equipoListo)
+  // y no cuando el admin está dentro de otra cuenta.
+  async function pintarEquipo() {
+    var g = UI.$("#grupoEquipo");
+    if (!g || !A().equipoListo || A().suplanta) return;
+    var eq;
+    try { eq = await DB.rpc("mi_equipo", {}); } catch (er) { return; }
+    g = UI.$("#grupoEquipo"); if (!g || !eq) return;
+    A().equipo = eq;
+    if (eq.rol === "miembro") {
+      g.innerHTML = '<div class="lbl grupo">Equipo</div><div class="tarjeta form"><p>Eres parte del equipo de <b>' + esc(eq.nombre || eq.marca || "otro profe") +
+        "</b>. Ves y manejas sus alumnos, rutinas, dietas y cobros con tu propia cuenta.</p>" +
+        '<button class="btn vidrio" id="eqSalir">' + ico("salir") + "Salir del equipo</button></div>";
+      g.hidden = false;
+      UI.$("#eqSalir").onclick = async function () {
+        if (!(await UI.confirmar("¿Salir del equipo?", "Dejarás de ver los alumnos de " + (eq.nombre || eq.marca || "este equipo") + ". Para volver necesitas un enlace nuevo.", "Salir del equipo"))) return;
+        try { await DB.rpc("salir_del_equipo", {}); await A().detectarRol(); A().ir(""); UI.aviso("Saliste del equipo. Ahora estás en tu cuenta."); } catch (er) { UI.error(er); }
+      };
+      return;
+    }
+    var ms = eq.miembros || [];
+    g.innerHTML = '<div class="lbl grupo">Equipo</div><div class="tarjeta sin-relleno"><div class="lista">' +
+      ms.map(function (m) {
+        return '<div class="item"><span class="ico">' + ico("persona") + '</span><span class="txt"><div class="t1">' + esc(m.nombre || m.email || "Profe") + '</div><div class="t2">' + esc(m.email || "") +
+          '</div></span><button class="link-btn" data-quitar="' + esc(m.user_id) + '" data-nombre="' + esc(m.nombre || m.email || "este profe") + '">Quitar</button></div>';
+      }).join("") +
+      '<div class="item" id="eqInvitar"><span class="ico">' + ico("whatsapp") + '</span><span class="txt"><div class="t1">Invitar a otro profe</div><div class="t2" style="white-space:normal">Verá y manejará tus mismos alumnos con su propia cuenta</div></span><span class="chev">' + ico("der") + "</span></div>" +
+      '<div class="item" id="eqNuevo"><span class="ico">' + ico("recargar") + '</span><span class="txt"><div class="t1">Cambiar enlace de invitación</div><div class="t2" style="white-space:normal">El enlace anterior deja de servir</div></span></div>' +
+      "</div></div>";
+    g.hidden = false;
+    UI.$("#eqInvitar").onclick = function () { hojaInvitarProfe(eq.codigo); };
+    UI.$("#eqNuevo").onclick = async function () {
+      if (!(await UI.confirmar("¿Cambiar el enlace?", "El enlace que ya mandaste dejará de servir. Los profes que ya están en tu equipo siguen igual.", "Cambiar enlace"))) return;
+      try { eq.codigo = await DB.rpc("nuevo_codigo_equipo", {}); UI.aviso("Listo: el enlace anterior ya no sirve ✓"); } catch (er) { UI.error(er); }
+    };
+    UI.$$("[data-quitar]", g).forEach(function (b) {
+      b.onclick = async function () {
+        if (!(await UI.confirmar("¿Quitar a " + b.dataset.nombre + " del equipo?", "Dejará de ver tus alumnos. Sus cambios anteriores se quedan.", "Quitar"))) return;
+        try { await DB.rpc("quitar_del_equipo", { p_user: b.dataset.quitar }); UI.aviso("Quitado del equipo ✓"); pintarEquipo(); } catch (er) { UI.error(er); }
+      };
+    });
+  }
+  function hojaInvitarProfe(codigo) {
+    var url = A().enlaceEquipo(codigo), marca = A().ent.marca || "Pulso";
+    var msg = "Hola, te invito a mi equipo" + (marca !== "Pulso" ? " de " + marca : "") + " en Pulso para que llevemos juntos a los alumnos. Entra aquí con tu cuenta de entrenador (o crea una): " + url;
+    UI.hoja("Invitar a otro profe", '<p style="color:var(--suave);margin:0 0 14px;line-height:1.4">Con este enlace, el otro profe entra con su propia cuenta y ve tus mismos alumnos, rutinas, dietas y cobros. No podrá cambiar tu marca, tus datos de pago ni invitar a nadie.</p>' +
+      '<div class="tarjeta" style="word-break:break-all;font-size:14px;color:var(--suave)">' + esc(url) + '</div><div class="form" style="margin-top:14px">' +
+      '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">' + ico("whatsapp") + "Mandar por WhatsApp</a>" +
+      '<button class="btn vidrio" id="copiar">' + ico("copiar") + "Copiar enlace</button>" +
+      (navigator.share ? '<button class="btn vidrio" id="compartir">' + ico("compartir") + "Compartir…</button>" : "") + "</div>", function (h) {
+      h.querySelector("#copiar").onclick = function () { UI.copiar(url); };
+      var s = h.querySelector("#compartir"); if (s) s.onclick = function () { navigator.share({ title: marca, text: msg }).catch(function () {}); };
+    });
+  }
 
   /* ───────── Panel de administrador (solo el dueño de la plataforma) ───────── */
   var TABS_ADMIN = [

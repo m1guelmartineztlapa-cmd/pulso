@@ -6,6 +6,20 @@
   var APP = window.APP = { usuario: null, rol: null, ent: null, cli: null, marca: null };
   var VISTAS = window.VISTAS = window.VISTAS || { entrenador: {}, cliente: {} };
   var LLAVE_INV = "pulso_invitacion";
+  // Invitación a un equipo de profes: llega como ?equipo=<codigo>. Se guarda y se quita de la dirección.
+  var LLAVE_EQ = "pulso_equipo_inv";
+  (function () {
+    try {
+      var p = new URLSearchParams(location.search), cod = p.get("equipo");
+      if (!cod) return;
+      localStorage.setItem(LLAVE_EQ, cod);
+      p.delete("equipo");
+      var q = p.toString().replace(/=(&|$)/g, "$1"); // «?demo» queda como «?demo», no «?demo=»
+      history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    } catch (e) {}
+  })();
+  function equipoPendiente() { try { return localStorage.getItem(LLAVE_EQ); } catch (e) { return null; } }
+  function olvidarEquipo() { try { localStorage.removeItem(LLAVE_EQ); } catch (e) {} }
   // El enlace de "Olvidé mi contraseña" llega con type=recovery; lo leemos antes de que Supabase limpie la dirección.
   var esRecuperacion = /type=recovery/.test(location.hash), hojaClaveAbierta = false;
 
@@ -51,6 +65,7 @@
   async function detectarRol() {
     APP.usuario = await DB.usuario();
     APP.rol = null; APP.ent = null; APP.cli = null; APP.esAdmin = false; APP.suplanta = null; window.__suplanta = null; UI.badges = {};
+    APP.equipo = null; APP.equipoListo = false; APP.yo = null;
     if (!APP.usuario) return;
     var uid = APP.usuario.id;
     var pendiente = localStorage.getItem(LLAVE_INV);
@@ -61,7 +76,7 @@
     else esAdmin = !!window.__adminDemo;
     APP.esAdmin = esAdmin;
     if (esAdmin) {
-      localStorage.removeItem(LLAVE_INV);
+      localStorage.removeItem(LLAVE_INV); olvidarEquipo();
       var sup = null; try { sup = JSON.parse(sessionStorage.getItem("pulso_suplanta") || "null"); } catch (e) {}
       if (sup && sup.id) {
         try {
@@ -81,6 +96,19 @@
         if (ent) { APP.rol = "entrenador"; APP.ent = ent; return; }
       }
       APP.rol = "admin"; APP.ent = ent; return;
+    }
+    // Equipo: si esta cuenta es miembro del equipo de otro profe, trabaja con los datos de ese profe
+    // (como el admin dentro de otra cuenta). Va antes que su propia fila de entrenador, que puede estar vacía.
+    // Si aún no se corrió supabase/equipo.sql, la consulta falla y todo sigue como antes.
+    if (ent || equipoPendiente()) {
+      try {
+        var eq = await DB.rpc("mi_equipo", {});
+        APP.equipoListo = true; APP.equipo = eq || null;
+        if (eq && eq.rol === "miembro") {
+          var dueno = await DB.uno("entrenadores", { id: eq.entrenador_id });
+          if (dueno) { APP.rol = "entrenador"; APP.ent = dueno; APP.yo = ent; window.__suplanta = dueno.id; localStorage.removeItem(LLAVE_INV); latido(); return; }
+        }
+      } catch (e) { APP.equipoListo = false; APP.equipo = null; }
     }
     if (ent) { APP.rol = "entrenador"; APP.ent = ent; localStorage.removeItem(LLAVE_INV); latido(); return; }
     var cli = await DB.miCliente(uid);
@@ -116,6 +144,7 @@
     if (APP.alSalirVista) { try { APP.alSalirVista(); } catch (e) {} APP.alSalirVista = null; }
     if (r.nombre === "invitacion") { UI.tabbar(null); return pantallaInvitacion(r.params[0]); }
     if (!APP.usuario) { UI.tabbar(null); UI.aplicarMarca(C.COLOR); return pantallaEntrar(); }
+    if (equipoPendiente() && !APP.esAdmin) { UI.tabbar(null); return pantallaEquipo(equipoPendiente()); }
     if (!APP.rol) { UI.tabbar(null); return pantallaSinRol(); }
     UI.aplicarMarca(APP.ent && APP.ent.color);
     var mapa = VISTAS[APP.rol];
@@ -130,15 +159,18 @@
     return '<div class="logo">' + (url ? '<img src="' + esc(url) + '" alt="">' : ico("pulso", ' stroke-width="2.4"')) + "</div>";
   }
   function pantallaEntrar() {
-    var app = UI.$("#app"), modo = "cliente", crear = false;
+    var app = UI.$("#app"), eqInv = equipoPendiente(), modo = eqInv ? "entrenador" : "cliente", crear = false;
+    // Invitación a un equipo sin sesión: se avisa arriba; después de entrar se pide confirmar.
+    var avisoEq = eqInv ? '<div class="tarjeta aviso-card" id="avisoEquipo"><h3>Te invitaron a un equipo</h3><p>Entra con tu cuenta de entrenador o crea una. Después confirmas que quieres unirte.</p></div>' : "";
     function dibujar() {
       var demo = DB.modo === "demo";
       app.innerHTML = bandaDemo() + '<section class="entrar"><div class="aurora"><i></i><i></i><i></i></div><div class="marca-grande">' + logoMarca() +
         "<h1>" + esc(C.MARCA || "Pulso") + "</h1><p>Tus rutinas, tu progreso y tu entrenador en una sola app.</p>" +
-        '<div class="entrar-pills"><span>💪 Rutinas</span><span>🥗 Nutrición</span><span>📈 Progreso</span></div></div>' +
+        '<div class="entrar-pills"><span>💪 Rutinas</span><span>🥗 Nutrición</span><span>📈 Progreso</span></div></div>' + avisoEq +
         (demo ?
           '<div class="form"><button class="btn" data-demo="entrenador@demo">' + ico("rutinas") + 'Entrar como entrenador</button>' +
           '<button class="btn vidrio" data-demo="cliente@demo">' + ico("persona") + 'Entrar como cliente</button>' +
+          '<button class="btn vidrio" data-demo="profe2@demo">' + ico("clientes") + 'Entrar como segundo profe</button>' +
           '<p class="nota-demo">Estás en el modo demo, con datos de ejemplo. Cuando se conecte la base de datos, aquí saldrá el inicio de sesión real.</p></div>'
           :
           '<div class="form"><div class="segmento"><button data-modo="cliente" class="' + (modo === "cliente" ? "on" : "") + '">Soy cliente</button>' +
@@ -198,6 +230,58 @@
     };
     UI.$("#salir").onclick = async function () { await DB.salir(); APP.usuario = null; APP.ir(""); };
   }
+
+  /* ───────── Invitación a un equipo de profes (?equipo=<codigo>) ───────── */
+  async function pantallaEquipo(codigo) {
+    var app = UI.$("#app");
+    app.innerHTML = UI.cargando();
+    var inv = null;
+    try { inv = (await DB.rpc("equipo_por_codigo", { p_codigo: codigo }))[0] || null; } catch (e) { inv = null; }
+    function fin() { olvidarEquipo(); APP.ir(""); }
+    var yaDentro = APP.equipo && APP.equipo.rol === "miembro" && inv;
+    if (!inv) {
+      app.innerHTML = bandaDemo() + '<section class="entrar"><div class="marca-grande">' + logoMarca() + "<h1>Enlace no válido</h1><p>Este enlace de equipo ya no sirve. Pide uno nuevo a quien te invitó.</p></div>" +
+        '<div class="form"><button class="btn" id="eqFin">Ir al inicio</button></div></section>';
+      UI.$("#eqFin").onclick = fin;
+      return;
+    }
+    UI.aplicarMarca(inv.color);
+    var quien = inv.nombre || inv.marca || "otro profe";
+    var html = bandaDemo() + '<section class="entrar"><div class="marca-grande">' + logoMarca(inv.logo_url) + "<h1>" + esc(inv.marca || "Pulso") + "</h1>";
+    if (APP.rol === "cliente") {
+      html += "<p>Esta invitación es para otro profe. Tu cuenta (" + esc(APP.usuario.email || "") + ") es de alumno.</p></div>" +
+        '<div class="form"><button class="btn" id="eqFin">Ir a mi app</button><button class="btn vidrio" id="eqOtra">Usar otra cuenta</button></div></section>';
+    } else if (APP.equipo && APP.equipo.rol === "dueno" && APP.equipo.codigo === codigo) {
+      html += "<p>Este es el enlace de tu propio equipo. Mándaselo al otro profe para que se una.</p></div>" +
+        '<div class="form"><button class="btn" id="eqFin">Ir a mi panel</button></div></section>';
+    } else if (yaDentro) {
+      html += "<p>Ya eres parte del equipo de " + esc(APP.equipo.nombre || APP.equipo.marca || quien) + ".</p></div>" +
+        '<div class="form"><button class="btn" id="eqFin">Ir a mi panel</button></div></section>';
+    } else {
+      html += "<p>¿Unirte al equipo de <b>" + esc(quien) + "</b>? Verás y manejarás sus mismos alumnos, rutinas, dietas y cobros con tu propia cuenta.</p></div>" +
+        '<div class="form"><button class="btn" id="eqUnir">Unirme al equipo</button><p class="nota-demo">Entrarás con ' + esc(APP.usuario.email || "tu cuenta") + "</p>" +
+        '<button class="btn vidrio" id="eqFin">Ahora no</button><button class="btn vidrio" id="eqOtra">Usar otra cuenta</button></div></section>';
+    }
+    app.innerHTML = html;
+    UI.$("#eqFin").onclick = fin;
+    var otra = UI.$("#eqOtra"); if (otra) otra.onclick = async function () { await DB.salir(); APP.usuario = null; APP.rol = null; APP.ent = null; APP.cli = null; APP.equipo = null; pintar(); };
+    var unir = UI.$("#eqUnir");
+    if (unir) unir.onclick = async function () {
+      unir.disabled = true;
+      try {
+        // Cuenta recién confirmada por correo: primero se crea su espacio con el nombre que escribió
+        var nn = localStorage.getItem("pulso_nuevo_entrenador");
+        if (nn && !APP.rol) { try { await DB.ins("entrenadores", { nombre: nn }); localStorage.removeItem("pulso_nuevo_entrenador"); } catch (e2) {} }
+        await DB.rpc("unirme_al_equipo", { p_codigo: codigo });
+        olvidarEquipo(); await detectarRol(); APP.ir("");
+        UI.aviso("Ya eres parte del equipo de " + quien + " ✓");
+      } catch (e) { UI.error(e); unir.disabled = false; }
+    };
+  }
+  // Enlace para invitar a otro profe al equipo (en el demo conserva ?demo)
+  APP.enlaceEquipo = function (codigo) {
+    return location.origin + location.pathname + "?" + (DB.modo === "demo" ? "demo&" : "") + "equipo=" + encodeURIComponent(codigo);
+  };
 
   /* ───────── Invitación de cliente ───────── */
   async function pantallaInvitacion(codigo) {
