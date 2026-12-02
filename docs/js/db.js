@@ -252,6 +252,11 @@
         est.tablas.equipo_miembros.push({ user_id: yo, entrenador_id: d.id, creado: new Date().toISOString() }); guardar();
         return EQUIPO.mi_equipo();
       },
+      admin_equipo_de: function (a) {
+        if (!window.__adminDemo) return null;
+        var m = est.tablas.equipo_miembros.find(function (x) { return x.user_id === a.p_user; });
+        return m ? m.entrenador_id : null;
+      },
       salir_del_equipo: function () { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return x.user_id !== yo; }); guardar(); return null; },
       quitar_del_equipo: function (a) { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return !(x.entrenador_id === yo && x.user_id === a.p_user); }); guardar(); return null; },
       nuevo_codigo_equipo: function () {

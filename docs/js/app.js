@@ -38,7 +38,7 @@
 
   function bandaDemo() {
     if (APP.esAdmin && APP.suplanta)
-      return '<div class="banda-demo banda-admin">🔧 Dentro de la cuenta de <b>' + UI.esc(APP.suplanta.nombre || "") + "</b> (" + (APP.suplanta.tipo === "ent" ? "entrenador" : "alumno") + ')<button data-volver-admin>Salir</button></div>';
+      return '<div class="banda-demo banda-admin">🔧 Dentro de la cuenta de <b>' + UI.esc(APP.suplanta.nombre || "") + "</b> (" + (APP.suplanta.tipo === "ent" ? (APP.suplanta.equipoDe ? "equipo de " + UI.esc(APP.suplanta.equipoDe) : "entrenador") : "alumno") + ')<button data-volver-admin>Salir</button></div>';
     if (APP.esAdmin && APP.rol === "entrenador")
       return '<div class="banda-demo banda-admin">Estás viendo la app como entrenador<button data-volver-admin>Volver al panel</button></div>';
     if (DB.modo !== "demo") return "";
@@ -82,7 +82,18 @@
         try {
           if (sup.tipo === "ent") {
             var e2 = await DB.uno("entrenadores", { id: sup.id });
-            if (e2) { APP.rol = "entrenador"; APP.ent = e2; APP.suplanta = sup; window.__suplanta = e2.id; return; }
+            if (e2) {
+              // Si esa cuenta es miembro de un equipo, se abren los datos del dueño, como los ve el miembro.
+              // Sin supabase/equipo-admin.sql la consulta falla y se abre la cuenta tal cual.
+              var duenoId = null; try { duenoId = await DB.rpc("admin_equipo_de", { p_user: e2.id }); } catch (e) {}
+              var d2 = duenoId ? await DB.uno("entrenadores", { id: duenoId }) : null;
+              if (d2) {
+                APP.rol = "entrenador"; APP.ent = d2; APP.yo = e2; APP.suplanta = Object.assign({}, sup, { equipoDe: d2.nombre || d2.marca || "" });
+                APP.equipo = { rol: "miembro", entrenador_id: d2.id, nombre: d2.nombre, marca: d2.marca }; APP.equipoListo = true;
+                window.__suplanta = d2.id; return;
+              }
+              APP.rol = "entrenador"; APP.ent = e2; APP.suplanta = sup; window.__suplanta = e2.id; return;
+            }
           } else {
             var c2 = await DB.uno("clientes", { id: sup.id });
             if (c2) { APP.rol = "cliente"; APP.cli = c2; APP.ent = await DB.uno("entrenadores", { id: c2.entrenador_id }); APP.suplanta = sup; window.__suplanta = c2.entrenador_id; return; }
