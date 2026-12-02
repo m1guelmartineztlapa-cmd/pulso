@@ -1025,6 +1025,8 @@ input.switch:checked::after{transform:translateX(20px)}
 .apoyo-card h3{margin:0 0 2px}
 .apoyo-card p{margin:0;color:var(--suave);font-size:14px;line-height:1.35}
 .apoyo-ico{background:color-mix(in srgb,var(--suave) 22%,var(--card))}
+.apoyo-link{margin:22px 4px 8px;text-align:center;font-size:13px;color:var(--suave)}
+.apoyo-link button{background:none;border:0;padding:4px 2px;font:inherit;color:var(--suave);text-decoration:underline;cursor:pointer}
 .apoyo-intro{margin:0 0 14px;color:var(--suave);line-height:1.4}
 .apoyo-listo{display:flex;gap:8px;align-items:flex-start;margin:0 0 16px;font-weight:600;color:var(--ok);line-height:1.4}
 .apoyo-listo svg{width:18px;height:18px;flex:none;margin-top:2px}

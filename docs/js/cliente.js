@@ -154,8 +154,8 @@
     }
     // Apoyo psicológico: solo si el profe lo encendió (la columna existe solo con supabase/ayuda.sql)
     var conAyuda = ent().ayuda_activa === true && !A().suplanta;
-    if (conAyuda) html += '<button class="tarjeta apoyo-card" id="pedirAyuda" type="button"><div class="promo"><span class="rut-ico apoyo-ico">' + ico("persona") +
-      '</span><div style="flex:1;min-width:0"><h3>¿No te sientes bien?</h3><p>Pide ayuda: la primera sesión con psicólogo es gratis</p></div><span class="chev">' + ico("der") + "</span></div></button>";
+    // Discreto a propósito: una línea pequeña al final, para quien la necesite
+    if (conAyuda) html += '<p class="apoyo-link">¿Necesitas hablar con alguien? <button id="pedirAyuda" type="button">Pide apoyo</button></p>';
     html += "</div>";
     app().innerHTML = html;
     UI.cargarFotos(app());
