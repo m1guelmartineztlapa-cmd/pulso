@@ -211,6 +211,8 @@
   function enlazarCobro() {
     var b = UI.$("#yaPague"); if (!b) return;
     b.onclick = async function () {
+      // El aviso lo guarda la base con la cuenta que entra; el admin dentro de la cuenta no puede darlo
+      if (A().suplanta) return UI.aviso("Estás en la cuenta del alumno como admin: este aviso solo lo puede dar él.", true);
       b.disabled = true;
       try {
         await DB.rpc("avisar_pago", {});
@@ -649,6 +651,8 @@
     UI.cargarFotos(app());
     UI.$("#fotoCli").onchange = async function () {
       var f = this.files[0]; if (!f) return;
+      // cambiar_mi_foto guarda la foto de la cuenta que entra; como admin no tendría efecto
+      if (A().suplanta) { this.value = ""; return UI.aviso("Estás en la cuenta del alumno como admin: cambia su foto desde la ficha del alumno en la cuenta de su profe.", true); }
       try {
         var ruta = c.entrenador_id + "/" + c.id + "/perfil-" + DB.uuid() + ".jpg";
         await DB.subir("fotos", ruta, await UI.comprimir(f, 600));
