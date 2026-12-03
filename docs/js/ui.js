@@ -484,6 +484,8 @@
     if (!tabs) { t.hidden = true; return; }
     t.hidden = false;
     document.body.setAttribute("data-sec", activa || "");
+    // Pestañas de secciones que el profe ocultó (Ajustes › Secciones)
+    tabs = tabs.filter(function (x) { return !x.sec || !window.APP || !window.APP.seccion || window.APP.seccion(x.sec); });
     t.innerHTML = tabs.map(function (x) {
       var n = (UI.badges || {})[x.id];
       return '<a class="tab' + (x.id === activa ? " on" : "") + '" data-tab="' + x.id + '" href="#/' + x.ruta + '">' + UI.ico(x.ico) + "<span>" + x.txt + "</span>" + (n ? '<b class="badge">' + (n > 9 ? "9+" : n) + "</b>" : "") + "</a>";

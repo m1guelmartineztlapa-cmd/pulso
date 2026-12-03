@@ -50,7 +50,8 @@
         });
         if (o.desde) q = q.gte(o.desde[0], o.desde[1]);
         if (o.orden) q = q.order(o.orden, { ascending: !o.desc });
-        if (o.limite) q = q.limit(o.limite);
+        if (o.saltar != null && o.limite) q = q.range(o.saltar, o.saltar + o.limite - 1); // por páginas
+        else if (o.limite) q = q.limit(o.limite);
         return r(await q) || [];
       },
       uno: async function (tabla, filtro) { var f = await this.sel(tabla, filtro, { limite: 1 }); return f[0] || null; },
@@ -111,6 +112,10 @@
   // «Apoyo psicológico» (supabase/ayuda.sql): encendido para el profe demo, apagado para el segundo; sin solicitudes de ejemplo
   function semillaAyuda(t) {
     t.entrenadores.forEach(function (x) { if (x.ayuda_activa === undefined) x.ayuda_activa = x.id === ENT; });
+  }
+  // Secciones visibles (supabase/ajustes-equipo.sql): {} = todo encendido
+  function semillaSecciones(t) {
+    t.entrenadores.forEach(function (x) { if (!x.secciones || typeof x.secciones !== "object") x.secciones = {}; });
   }
 
   /* Mensualidades de ejemplo: Ana vence en 3 días ($600, con 2 pagos anteriores),
@@ -179,6 +184,7 @@
     semillaCobros(t);
     semillaEquipo(t);
     semillaAyuda(t);
+    semillaSecciones(t);
     return { tablas: t, usuario: null, archivos: {} };
   }
 
@@ -191,6 +197,7 @@
     if (sinPagos) semillaCobros(est.tablas); // demo guardado de una versión anterior: le agrega los cobros de ejemplo
     semillaEquipo(est.tablas);                 // y el segundo profe de demo
     semillaAyuda(est.tablas);
+    semillaSecciones(est.tablas);
     function guardar() { try { localStorage.setItem(LLAVE, JSON.stringify(est)); } catch (e) { /* sin espacio: seguimos en memoria */ } }
     guardar();
     function coincide(f, filtro) {
@@ -226,7 +233,14 @@
       if (tabla === "solicitudes_ayuda") throw new Error('relation "public.solicitudes_ayuda" does not exist');
       if (cambios && "ayuda_activa" in cambios) throw new Error("Could not find the 'ayuda_activa' column of '" + tabla + "' in the schema cache");
     }
+    // Prueba: "pulso_simular_sin_secciones" = "1" = todavía no se corrió supabase/ajustes-equipo.sql
+    // (no existe la columna secciones y el miembro del equipo no puede cambiar la fila del dueño)
+    function sinSecciones() { try { return localStorage.getItem("pulso_simular_sin_secciones") === "1"; } catch (e) { return false; } }
+    function revisarSecciones(tabla, cambios) {
+      if (sinSecciones() && cambios && "secciones" in cambios) throw new Error("Could not find the 'secciones' column of '" + tabla + "' in the schema cache");
+    }
     function quitarCobro(filas) {
+      if (sinSecciones()) filas.forEach(function (f) { delete f.secciones; });
       if (sinAyuda()) filas.forEach(function (f) { delete f.ayuda_activa; });
       if (sinSQL()) filas.forEach(function (f) { CAMPOS_COBRO.forEach(function (k) { delete f[k]; }); });
       if (sinEquipo()) filas.forEach(function (f) { CAMPOS_EQUIPO.forEach(function (k) { delete f[k]; }); });
@@ -307,11 +321,11 @@
       reiniciar: function () { est = semilla(); guardar(); },
       sel: async function (tabla, filtro, o) {
         o = o || {};
-        revisarSQL(tabla, filtro); revisarEquipo(tabla, filtro); revisarAyuda(tabla, filtro);
+        revisarSQL(tabla, filtro); revisarEquipo(tabla, filtro); revisarAyuda(tabla, filtro); revisarSecciones(tabla, filtro);
         var filas = est.tablas[tabla].filter(function (f) { return coincide(f, filtro); });
         if (o.desde) filas = filas.filter(function (f) { return f[o.desde[0]] >= o.desde[1]; });
         filas = ordenar(filas, o);
-        if (o.limite) filas = filas.slice(0, o.limite);
+        if (o.limite) filas = filas.slice(o.saltar || 0, (o.saltar || 0) + o.limite);
         return quitarCobro(JSON.parse(JSON.stringify(filas)));
       },
       uno: async function (tabla, filtro) { var f = await this.sel(tabla, filtro, { limite: 1 }); return f[0] || null; },
@@ -341,11 +355,18 @@
         est.tablas[tabla].push(n); guardar(); return JSON.parse(JSON.stringify(n));
       },
       upd: async function (tabla, id, cambios) {
-        revisarSQL(tabla, cambios); revisarEquipo(tabla, cambios); revisarAyuda(tabla, cambios);
+        revisarSQL(tabla, cambios); revisarEquipo(tabla, cambios); revisarAyuda(tabla, cambios); revisarSecciones(tabla, cambios);
         var f = est.tablas[tabla].find(function (x) { return x.id === id; });
         if (!f) throw new Error("No encontrado");
-        // Igual que las reglas de la base: la fila de un entrenador solo la cambia él mismo (o el admin)
-        if (tabla === "entrenadores" && id !== (est.usuario && est.usuario.id) && !window.__adminDemo) throw new Error("No tienes permiso para cambiar estos datos");
+        // Igual que las reglas de la base: la fila de un entrenador la cambia él mismo, el admin
+        // o un miembro de su equipo (con supabase/ajustes-equipo.sql); el id y el enlace, solo él o el admin
+        if (tabla === "entrenadores") {
+          var yoU = est.usuario && est.usuario.id;
+          var esMiEquipo = !sinSecciones() && est.tablas.equipo_miembros.some(function (x) { return x.user_id === yoU && x.entrenador_id === id; });
+          if (id !== yoU && !window.__adminDemo && !esMiEquipo) throw new Error("No tienes permiso para cambiar estos datos");
+          if (id !== yoU && !window.__adminDemo && (("id" in cambios && cambios.id !== f.id) || ("codigo_equipo" in cambios && cambios.codigo_equipo !== f.codigo_equipo)))
+            throw new Error("Solo el dueño de la cuenta puede cambiar el enlace de invitación");
+        }
         Object.assign(f, cambios); guardar(); return quitarCobro([JSON.parse(JSON.stringify(f))])[0];
       },
       del: async function (tabla, id) {

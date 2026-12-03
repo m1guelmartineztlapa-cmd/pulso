@@ -5,9 +5,9 @@
   var V = (window.VISTAS = window.VISTAS || { entrenador: {}, cliente: {} }).entrenador;
   var TABS = [
     { id: "inicio", ruta: "", ico: "inicio", txt: "Inicio" },
-    { id: "clientes", ruta: "clientes", ico: "clientes", txt: "Clientes" },
-    { id: "entreno", ruta: "rutinas", ico: "pesa", txt: "Entreno" },
-    { id: "dietas", ruta: "dietas", ico: "plato", txt: "Nutrición" },
+    { id: "clientes", ruta: "clientes", ico: "clientes", txt: "Alumnos" },
+    { id: "entreno", ruta: "rutinas", ico: "pesa", txt: "Entreno", sec: "rutinas" },
+    { id: "dietas", ruta: "dietas", ico: "plato", txt: "Nutrición", sec: "nutricion" },
     { id: "ajustes", ruta: "ajustes", ico: "ajustes", txt: "Ajustes" }
   ];
   V.__TABS = function () { return TABS; };
@@ -15,6 +15,8 @@
   function iaActiva() { return DB.modo === "supabase" && !!(window.PULSO_CONFIG || {}).IA_ACTIVA; }
   function app() { return UI.$("#app"); }
   function eid() { return A().ent.id; }
+  // ¿Está encendida esta sección? ("rutinas" o "nutricion"; Ajustes › Secciones)
+  function sec(n) { return A().seccion(n); }
 
   /* Globito rojo en la pestaña «Inicio» con lo que el profe tiene pendiente: solicitudes de ayuda
      sin atender y pagos por confirmar. Se actualiza al abrir Inicio, al cambiar de pantalla y al
@@ -45,7 +47,7 @@
   function cabecera(buscar, extra) {
     return '<div class="barra-sup">' + avatarEnt() +
       '<label class="buscador">' + ico("buscar", ' width="20" height="20"') + '<input id="buscar" placeholder="' + esc(buscar || "Buscar") + '" autocomplete="off"></label>' +
-      (extra || '<a class="btn-redondo" href="#/clientes" aria-label="Clientes">' + ico("grafica") + '</a><a class="btn-redondo" href="#/rutinas" aria-label="Rutinas">' + ico("rutinas") + "</a>") + "</div>";
+      (extra || '<a class="btn-redondo" href="#/clientes" aria-label="Alumnos">' + ico("grafica") + "</a>" + (sec("rutinas") ? '<a class="btn-redondo" href="#/rutinas" aria-label="Rutinas">' + ico("rutinas") + "</a>" : "")) + "</div>";
   }
   function atras(dest, txt) { return '<a class="atras" href="#/' + dest + '">' + ico("izq", ' width="22" height="22"') + esc(txt || "Atrás") + "</a>"; }
 
@@ -67,7 +69,8 @@
     UI.tabbar(TABS, "inicio");
     app().innerHTML = UI.cargando();
     var hoyISO = DB.hoyISO();
-    var r = await Promise.all([cargarTodo(), DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; }), DB.cobrosListos(), cargarAyuda()]);
+    var conRut = sec("rutinas"), conNut = sec("nutricion");
+    var r = await Promise.all([cargarTodo(), conNut ? DB.sel("registro_alim", { entrenador_id: eid(), fecha: hoyISO }).catch(function () { return []; }) : [], DB.cobrosListos(), cargarAyuda()]);
     var cobrosOk = r[2], ayudas = r[3];
     var d = r[0], checkins = r[1].filter(function (x) { return x.sentir && Object.keys(x.sentir).length; });
     var activos = d.clientes.filter(function (c) { return c.activo; });
@@ -100,7 +103,7 @@
     var conRutina = activos.filter(function (c) { return asigAct.some(function (a) { return a.cliente_id === c.id; }); });
     var entrenaron = conRutina.filter(function (c) { return semana.some(function (s) { return s.cliente_id === c.id; }); }).length;
     var cc = 2 * Math.PI * 34, pct = cumple || 0;
-    html += '<div class="tarjeta semana-card"><div class="sc-top"><div class="sc-anillo"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>' +
+    if (conRut) html += '<div class="tarjeta semana-card"><div class="sc-top"><div class="sc-anillo"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>' +
       '<circle cx="40" cy="40" r="34" fill="none" stroke="var(--sec)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + cc.toFixed(1) + '" stroke-dashoffset="' + (cc * (1 - pct / 100)).toFixed(1) + '"/></svg><b>' + (cumple == null ? "–" : cumple + "%") + "</b></div>" +
       '<div style="flex:1;min-width:0"><div class="lbl">Esta semana</div><h2>' + (metaSem ? semana.length + " de " + metaSem : semana.length) + ' entrenos</h2><p>' + (metaSem ? "hechos de los que programaste" : "asigna rutinas con días para medir el avance") + "</p>" + '</div></div>' +
       '<div class="sc-stats"><div><b>' + entrenaron + "<span>/" + conRutina.length + "</span></b><small>alumnos ya entrenaron</small></div>" +
@@ -123,7 +126,8 @@
 
     // Necesitan atención (con el motivo)
     var hoyMs = new Date(hoyISO + "T12:00:00").getTime();
-    var atn = activos.filter(function (c) { return c.user_id; }).map(function (c) {
+    // (los motivos son todos de entrenamiento: sin «Rutinas y entrenos» no aplica)
+    var atn = activos.filter(function (c) { return conRut && c.user_id; }).map(function (c) {
       var u = ultimaSesion(d.ses, c.id), tiene = d.asig.some(function (a) { return a.cliente_id === c.id && a.activa; });
       if (!tiene) return { c: c, t: "Sin rutina asignada", g: 1 };
       if (!u) return { c: c, t: "Todavía no entrena", g: 2 };
@@ -138,11 +142,11 @@
       }).join("") + "</div></div>";
 
     if (pendientes.length) html += '<a class="tarjeta aviso-card" href="#/cliente/' + pendientes[0].id + '" style="display:block"><div class="promo"><span class="rut-ico c-racha-bg">' + ico("enlace") + '</span><div style="flex:1"><h3>' +
-      pendientes.length + (pendientes.length === 1 ? " cliente no ha entrado" : " clientes no han entrado") + "</h3><p>Mándales su enlace por WhatsApp para que vean su programa.</p></div>" + '<span class="chev">' + ico("der") + "</span></div></a>";
+      pendientes.length + (pendientes.length === 1 ? " alumno no ha entrado" : " alumnos no han entrado") + "</h3><p>Mándales su enlace por WhatsApp para que vean su programa.</p></div>" + '<span class="chev">' + ico("der") + "</span></div></a>";
 
     // Hoy entrenan
     var dowH = hoyD.getDay();
-    var hoyE = activos.map(function (c) {
+    var hoyE = !conRut ? [] : activos.map(function (c) {
       var a = d.asig.find(function (x) { return x.cliente_id === c.id && x.activa && (x.dias || []).indexOf(dowH) >= 0; });
       if (!a) return null;
       var rt = d.rutinas.find(function (x) { return x.id === a.rutina_id; });
@@ -169,9 +173,9 @@
       }).join("") + "</div>";
 
     // Logros y actividad
-    var feed = d.ses.slice(0, 6);
-    html += '<div class="titulo-sec"><h2>Actividad de tus alumnos</h2></div>';
-    if (!feed.length) html += '<div class="tarjeta"><div class="vacio" style="padding:8px">' + ico("fuego") + "Cuando tus alumnos terminen un entrenamiento, aparecerá aquí.</div></div>";
+    var feed = conRut ? d.ses.slice(0, 6) : [];
+    if (conRut) html += '<div class="titulo-sec"><h2>Actividad de tus alumnos</h2></div>';
+    if (conRut && !feed.length) html += '<div class="tarjeta"><div class="vacio" style="padding:8px">' + ico("fuego") + "Cuando tus alumnos terminen un entrenamiento, aparecerá aquí.</div></div>";
     feed.forEach(function (s) {
       var c = porIdCli[s.cliente_id] || { nombre: "Alumno" };
       var vol = (s.series || []).reduce(function (t, x) { return t + (Number(x.peso) || 0) * (Number(x.reps) || 0); }, 0);
@@ -192,13 +196,14 @@
     if (cobs.length) enlazarFilasCobro(UI.$("#cobrosIni"), cobs, function (c) { try { sessionStorage.setItem("pulso_ficha_panel", "resumen"); } catch (e) {} A().ir("cliente/" + c.id); });
     UI.$("#crear").onclick = function () {
       UI.hoja("Crear", '<div class="lista" style="margin:0 -18px">' +
-        '<button class="item fila-btn" data-c="cliente"><span class="ico c-racha-bg">' + ico("persona") + '</span><span class="txt"><div class="t1">Nuevo cliente</div><div class="t2">Dalo de alta y mándale su enlace</div></span></button>' +
-        '<a class="item" href="#/rutina/nueva"><span class="ico c-entreno-bg">' + ico("pesa") + '</span><span class="txt"><div class="t1">Nueva rutina</div><div class="t2">Arma bloques con la biblioteca</div></span></a>' +
-        '<a class="item" href="#/dieta/nueva"><span class="ico c-comida-bg">' + ico("plato") + '</span><span class="txt"><div class="t1">Nuevo plan de comida</div><div class="t2">De lunes a domingo, con el recetario</div></span></a>' +
-        '<button class="item fila-btn" data-c="asignar"><span class="ico c-bien-bg">' + ico("calendario") + '</span><span class="txt"><div class="t1">Asignar rutina</div><div class="t2">A uno de tus clientes</div></span></button></div>', function (h, cerrar) {
+        '<button class="item fila-btn" data-c="cliente"><span class="ico c-racha-bg">' + ico("persona") + '</span><span class="txt"><div class="t1">Nuevo alumno</div><div class="t2">Dalo de alta y mándale su enlace</div></span></button>' +
+        (conRut ? '<a class="item" href="#/rutina/nueva"><span class="ico c-entreno-bg">' + ico("pesa") + '</span><span class="txt"><div class="t1">Nueva rutina</div><div class="t2">Arma bloques con la biblioteca</div></span></a>' : "") +
+        (conNut ? '<a class="item" href="#/dieta/nueva"><span class="ico c-comida-bg">' + ico("plato") + '</span><span class="txt"><div class="t1">Nuevo plan de comida</div><div class="t2">De lunes a domingo, con el recetario</div></span></a>' : "") +
+        (conRut ? '<button class="item fila-btn" data-c="asignar"><span class="ico c-bien-bg">' + ico("calendario") + '</span><span class="txt"><div class="t1">Asignar rutina</div><div class="t2">A uno de tus alumnos</div></span></button>' : "") + "</div>", function (h, cerrar) {
         UI.$$("a", h).forEach(function (a) { a.addEventListener("click", cerrar); });
         h.querySelector('[data-c="cliente"]').onclick = function () { cerrar(); hojaCliente(); };
-        h.querySelector('[data-c="asignar"]').onclick = function () { cerrar(); hojaAsignar({ clientes: d.clientes, rutinas: d.rutinas }); };
+        var bAs = h.querySelector('[data-c="asignar"]');
+        if (bAs) bAs.onclick = function () { cerrar(); hojaAsignar({ clientes: d.clientes, rutinas: d.rutinas }); };
       });
     };
   };
@@ -219,7 +224,8 @@
   V.clientes = async function (q) {
     UI.tabbar(TABS, "clientes");
     app().innerHTML = UI.cargando();
-    var r = await Promise.all([cargarTodo(), DB.sel("asig_alim", { entrenador_id: eid() }).catch(function () { return []; })]);
+    var conRut = sec("rutinas"), conNut = sec("nutricion");
+    var r = await Promise.all([cargarTodo(), conNut ? DB.sel("asig_alim", { entrenador_id: eid() }).catch(function () { return []; }) : []]);
     var d = r[0], dietas = r[1].filter(function (a) { return a.activa !== false; });
     var lun = inicioSemana(), h7 = new Date(); h7.setDate(h7.getDate() - 7); h7 = DB.hoyISO(h7);
     var ORDEN = { atencion: 0, aldia: 1, sinentrar: 2, pausado: 3 };
@@ -228,16 +234,17 @@
       var meta = asA.reduce(function (t, a) { return t + (a.dias || []).length; }, 0);
       var hechas = d.ses.filter(function (s) { return s.cliente_id === c.id && s.fecha >= lun; }).length;
       var u = ultimaSesion(d.ses, c.id);
-      var est = !c.activo ? "pausado" : !c.user_id ? "sinentrar" : (!u || u < h7) ? "atencion" : "aldia";
+      // Sin «Rutinas y entrenos» no se mide si entrena: un alumno con cuenta cuenta como «al día»
+      var est = !c.activo ? "pausado" : !c.user_id ? "sinentrar" : conRut && (!u || u < h7) ? "atencion" : "aldia";
       return { c: c, asA: asA, meta: meta, hechas: hechas, pct: meta ? Math.min(100, Math.round(hechas / meta * 100)) : null, u: u, est: est,
         dieta: dietas.some(function (a) { return a.cliente_id === c.id; }) };
     }).sort(function (a, b) { return (ORDEN[a.est] - ORDEN[b.est]) || a.c.nombre.localeCompare(b.c.nombre); });
     var F = [{ id: "todos", t: "Todos" }, { id: "atencion", t: "⚠️ Atención" }, { id: "aldia", t: "Al día" }, { id: "sinentrar", t: "Sin entrar" }, { id: "pausado", t: "Pausados" }];
     var activos = d.clientes.filter(function (c) { return c.activo; }).length;
     UI.badge("clientes", filas.filter(function (x) { return x.est === "atencion"; }).length);
-    app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + activos + (activos === 1 ? " cliente activo" : " clientes activos") +
-      '</small><h1>Clientes</h1></div><a class="btn-redondo cob-acceso" id="irCobros" href="#/cobros/clientes" aria-label="Cobros" title="Cobros" hidden>$</a><button class="btn-redondo" id="nuevo" aria-label="Nuevo cliente">' + ico("mas") + "</button></div></section>" +
-      '<div class="contenido"><label class="buscador buscador-c">' + ico("buscar", ' width="19" height="19"') + '<input id="buscar" placeholder="Buscar cliente" autocomplete="off"></label>' +
+    app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + activos + (activos === 1 ? " alumno activo" : " alumnos activos") +
+      '</small><h1>Alumnos</h1></div><a class="btn-redondo cob-acceso" id="irCobros" href="#/cobros/clientes" aria-label="Cobros" title="Cobros" hidden>$</a><button class="btn-redondo" id="nuevo" aria-label="Nuevo alumno">' + ico("mas") + "</button></div></section>" +
+      '<div class="contenido"><label class="buscador buscador-c">' + ico("buscar", ' width="19" height="19"') + '<input id="buscar" placeholder="Buscar alumno" autocomplete="off"></label>' +
       '<div class="chips scroll" id="filtros">' + F.map(function (f) {
         var n = f.id === "todos" ? filas.length : filas.filter(function (x) { return x.est === f.id; }).length;
         return n || f.id === "todos" ? '<button class="chip' + (f.id === "todos" ? " on" : "") + '" data-f="' + f.id + '">' + f.t + ' <span class="cuenta">' + n + "</span></button>" : "";
@@ -252,15 +259,15 @@
       var n = UI.normal(busq);
       var fs = filas.filter(function (x) { return (filtro === "todos" || x.est === filtro) && (!n || UI.normal(x.c.nombre + " " + (x.c.email || "")).indexOf(n) >= 0); });
       UI.$("#lista").innerHTML = fs.length ? fs.map(function (x) {
-        var c = x.c, t2 = x.est === "aldia" ? UI.hace(x.u) : TXT[x.est];
-        var der = x.est === "pausado" ? '<span class="etiqueta gris">Pausado</span>' : x.est === "sinentrar" ? '<span class="etiqueta ambar">Invitar</span>' :
+        var c = x.c, t2 = x.est === "aldia" ? (conRut ? UI.hace(x.u) : c.objetivo || "") : TXT[x.est];
+        var der = x.est === "pausado" ? '<span class="etiqueta gris">Pausado</span>' : x.est === "sinentrar" ? '<span class="etiqueta ambar">Invitar</span>' : !conRut ? "" :
           x.pct == null ? '<span class="etiqueta gris">Sin rutina</span>' : '<span class="cumple ' + cumpleClase(x.pct) + '">' + x.pct + "%</span><small>esta semana</small>";
         var tel = c.telefono ? (function (t) { t = t.replace(/\D/g, ""); return t.length === 10 ? "52" + t : t; })(c.telefono) : "";
         return '<a class="item cli-fila est-' + x.est + '" data-tel="' + esc(tel) + '" href="#/cliente/' + c.id + '"><span style="position:relative;flex:none">' + UI.avatarCli(c) + (x.est === "atencion" ? '<i class="alerta"></i>' : "") + "</span>" +
           '<span class="txt"><div class="t1">' + esc(c.nombre) + '</div><div class="t2">' + esc(t2) + '</div><div class="cli-tags">' +
-          (x.asA.length ? '<span class="tag t-entreno">' + ico("pesa") + x.hechas + "/" + (x.meta || x.asA.length) + "</span>" : "") + (x.dieta ? '<span class="tag t-comida">🥗 Dieta</span>' : "") + tagCobro(K.estadoCobro(c, hoyC)) +
+          (conRut && x.asA.length ? '<span class="tag t-entreno">' + ico("pesa") + x.hechas + "/" + (x.meta || x.asA.length) + "</span>" : "") + (x.dieta ? '<span class="tag t-comida">🥗 Dieta</span>' : "") + tagCobro(K.estadoCobro(c, hoyC)) +
           '</div></span><span class="der">' + der + "</span></a>";
-      }).join("") : '<div class="vacio">' + ico("clientes") + (d.clientes.length ? "Nadie coincide." : "Aún no tienes clientes. Pulsa + para dar de alta al primero.") + "</div>";
+      }).join("") : '<div class="vacio">' + ico("clientes") + (d.clientes.length ? "Nadie coincide." : "Aún no tienes alumnos. Pulsa + para dar de alta al primero.") + "</div>";
       UI.cargarFotos(UI.$("#lista"));
     }
     lista();
@@ -277,17 +284,17 @@
     var vuelveVal = proxC && proxC >= hoyC ? proxC : hoyC;
     var vuelveTxt = proxC && proxC < hoyC ? "Antes de pausarlo le tocaba pagar el " + K.fechaMedia(proxC, hoyC) + ". Desde la fecha que elijas se le cobra cada mes ese mismo día." :
       "Desde esa fecha se le cobra cada mes ese mismo día.";
-    UI.hoja(c.id ? "Editar cliente" : "Nuevo cliente", '<div class="form">' +
+    UI.hoja(c.id ? "Editar alumno" : "Nuevo alumno", '<div class="form">' +
       '<div class="campo"><label>Nombre</label><input class="entrada" id="cNombre" value="' + esc(c.nombre || "") + '" placeholder="Nombre y apellido"></div>' +
       '<div class="campo"><label>Teléfono (para WhatsApp)</label><input class="entrada" id="cTel" type="tel" value="' + esc(c.telefono || "") + '" placeholder="81 1234 5678"></div>' +
       '<div class="campo"><label>Correo (opcional)</label><input class="entrada" id="cEmail" type="email" value="' + esc(c.email || "") + '"></div>' +
       '<div class="campo"><label>Objetivo</label><input class="entrada" id="cObj" value="' + esc(c.objetivo || "") + '" placeholder="Ganar fuerza, bajar de peso…"></div>' +
       '<div class="campo"><label>Notas privadas</label><textarea class="entrada" id="cNotas" placeholder="Lesiones, horarios, lo que necesites recordar">' + esc(c.notas || "") + "</textarea></div>" +
-      (c.id ? '<label class="item" style="padding:6px 4px"><span class="txt"><div class="t1">Cliente activo</div><div class="t2">Si lo pausas, deja de contar como activo</div></span><input type="checkbox" id="cActivo" ' + (c.activo ? "checked" : "") + ' style="width:22px;height:22px"></label>' : "") +
+      (c.id ? '<label class="item" style="padding:6px 4px"><span class="txt"><div class="t1">Alumno activo</div><div class="t2">Si lo pausas, deja de contar como activo</div></span><input type="checkbox" id="cActivo" ' + (c.activo ? "checked" : "") + ' style="width:22px;height:22px"></label>' : "") +
       (reactivable ? '<div class="campo" id="cVuelveFila" hidden><label>Vuelve a pagar el</label><input class="entrada" id="cVuelve" type="date" value="' + esc(vuelveVal) + '"></div>' +
         '<p class="ayuda" id="cVuelveTxt" hidden style="margin-top:-6px">' + esc(vuelveTxt) + "</p>" : "") +
-      '<button class="btn" id="cGuardar">' + (c.id ? "Guardar cambios" : "Crear cliente") + "</button>" +
-      (c.id ? '<button class="btn peligro" id="cBorrar">' + ico("basura") + "Eliminar cliente</button>" : "") + "</div>", function (h, cerrar) {
+      '<button class="btn" id="cGuardar">' + (c.id ? "Guardar cambios" : "Crear alumno") + "</button>" +
+      (c.id ? '<button class="btn peligro" id="cBorrar">' + ico("basura") + "Eliminar alumno</button>" : "") + "</div>", function (h, cerrar) {
       var act = h.querySelector("#cActivo");
       if (reactivable) act.addEventListener("change", function () { h.querySelector("#cVuelveFila").hidden = h.querySelector("#cVuelveTxt").hidden = !act.checked; });
       h.querySelector("#cGuardar").onclick = async function () {
@@ -303,7 +310,7 @@
         }
         try {
           var g = c.id ? await DB.upd("clientes", c.id, datos) : await DB.ins("clientes", Object.assign({ entrenador_id: eid() }, datos));
-          cerrar(); UI.aviso(c.id ? "Guardado ✓" : "Cliente creado ✓");
+          cerrar(); UI.aviso(c.id ? "Guardado ✓" : "Alumno creado ✓");
           if (!c.id) { try { sessionStorage.setItem("pulso_pasos_nuevo", g.id); sessionStorage.setItem("pulso_ficha_panel", "resumen"); } catch (e) {} }
           A().ir("cliente/" + g.id);
         } catch (e) { UI.error(e); }
@@ -311,7 +318,7 @@
       var b = h.querySelector("#cBorrar");
       if (b) b.onclick = async function () {
         if (!(await UI.confirmar("¿Eliminar a " + c.nombre + "?", "Se borran también su historial, medidas y rutinas asignadas. No se puede deshacer."))) return;
-        try { await DB.del("clientes", c.id); cerrar(); UI.aviso("Cliente eliminado"); A().ir("clientes"); } catch (e) { UI.error(e); }
+        try { await DB.del("clientes", c.id); cerrar(); UI.aviso("Alumno eliminado"); A().ir("clientes"); } catch (e) { UI.error(e); }
       };
     });
   }
@@ -319,11 +326,11 @@
   function hojaInvitar(c) {
     var url = A().enlaceInvitacion(c.codigo);
     var marca = A().ent.marca || "Pulso";
-    var msg = "Hola " + c.nombre.split(" ")[0] + ", ya tienes tus rutinas en " + marca + ". Entra aquí, crea tu cuenta y guárdala en tu pantalla de inicio: " + url;
+    var msg = "Hola " + c.nombre.split(" ")[0] + ", ya tienes " + (sec("rutinas") ? "tus rutinas" : "tu programa") + " en " + marca + ". Entra aquí, crea tu cuenta y guárdala en tu pantalla de inicio: " + url;
     var tel = String(c.telefono || "").replace(/\D/g, "");
     if (tel.length === 10) tel = "52" + tel;
     UI.hoja("Invitar a " + c.nombre.split(" ")[0], '<p style="color:var(--suave);margin:0 0 14px;line-height:1.4">' +
-      (c.user_id ? "Este cliente ya entró a la app. Puedes volver a mandarle el enlace si lo necesita." : "Mándale su enlace personal. Con él crea su cuenta y ve sus rutinas.") +
+      (c.user_id ? "Este alumno ya entró a la app. Puedes volver a mandarle el enlace si lo necesita." : "Mándale su enlace personal. Con él crea su cuenta y ve su programa.") +
       '</p><div class="tarjeta" style="word-break:break-all;font-size:14px;color:var(--suave)">' + esc(url) + '</div><div class="form" style="margin-top:14px">' +
       '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + tel + "?text=" + encodeURIComponent(msg) + '">' + ico("whatsapp") + "Mandar por WhatsApp</a>" +
       '<button class="btn vidrio" id="copiar">' + ico("copiar") + "Copiar enlace</button>" +
@@ -348,7 +355,7 @@
         return '<button data-d="' + d + '" class="' + (dias.indexOf(d) >= 0 ? "on" : "") + '">' + UI.DIAS[d][0] + "</button>"; }).join("") + "</div>" +
       '<p class="nota-demo" style="text-align:left;padding-left:4px">Sin días marcados, la rutina queda disponible para cuando quiera.</p></div>' +
       '<button class="btn" id="aGuardar">' + (a.id ? "Guardar" : "Asignar") + "</button>" +
-      (a.id ? '<button class="btn peligro" id="aQuitar">Quitar rutina al cliente</button>' : "") + "</div>", function (h, cerrar) {
+      (a.id ? '<button class="btn peligro" id="aQuitar">Quitar rutina al alumno</button>' : "") + "</div>", function (h, cerrar) {
       function cuantos() { var n = UI.$$("#aClis button.on", h).length, p = h.querySelector("#aCuantos"); if (p) p.textContent = n ? n + (n === 1 ? " alumno elegido" : " alumnos elegidos") : "Toca uno o varios. Ideal para grupos."; }
       UI.$$("#aClis button", h).forEach(function (b) { b.onclick = function () { b.classList.toggle("on"); cuantos(); }; });
       var tod = h.querySelector("#aTodos");
@@ -399,7 +406,10 @@
     var metaF = asA.reduce(function (t, a) { return t + (a.dias || []).length; }, 0);
     var pctF = metaF ? Math.min(100, Math.round(semana / metaF * 100)) : null;
     var h7 = new Date(); h7.setDate(h7.getDate() - 7); h7 = DB.hoyISO(h7);
-    var est = !c.activo ? ["gris", "Pausado"] : !c.user_id ? ["ambar", "Sin entrar"] : (!ses[0] || ses[0].fecha < h7) ? ["coral", "Necesita atención"] : ["verde", "Al día"];
+    var conRut = sec("rutinas"), conNut = sec("nutricion");
+    var est = !c.activo ? ["gris", "Pausado"] : !c.user_id ? ["ambar", "Sin entrar"] : !conRut ? ["verde", "Activo"] : (!ses[0] || ses[0].fecha < h7) ? ["coral", "Necesita atención"] : ["verde", "Al día"];
+    // Paneles de la ficha según las secciones encendidas
+    var PF = [["resumen", "Resumen"], conRut && ["semana", "Semana"], conRut && ["entreno", "Entreno"], conNut && ["comida", "Comida"], ["medidas", "Cuerpo"]].filter(Boolean);
     // racha: semanas seguidas con al menos un entrenamiento
     var semanas = {}; ses.forEach(function (s) { var d = new Date(s.fecha + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); semanas[DB.hoyISO(d)] = 1; });
     var racha = 0, cur = new Date(lunI + "T12:00:00"); if (!semanas[lunI]) cur.setDate(cur.getDate() - 7);
@@ -408,37 +418,37 @@
     var ejs = UI.ejerciciosRegistrados(ses);
     var tel = c.telefono ? (function (t) { t = t.replace(/\D/g, ""); return t.length === 10 ? "52" + t : t; })(c.telefono) : "";
 
-    var html = A().bandaDemo() + '<section class="hero compacto"><div class="barra-sup" style="justify-content:space-between">' + atras("clientes", "Clientes") +
+    var html = A().bandaDemo() + '<section class="hero compacto"><div class="barra-sup" style="justify-content:space-between">' + atras("clientes", "Alumnos") +
       '<button class="btn-redondo" id="editar" aria-label="Editar">' + ico("editar") + "</button></div>" +
       '<div class="perfil-cab"><label class="foto-perfil" title="Cambiar foto">' + UI.avatarCli(c, "avatar grande") +
       '<span class="foto-cam">' + ico("camara") + '</span><input type="file" accept="image/*" id="fotoCli" class="oculto-vista"></label>' +
       '<div style="min-width:0;flex:1"><h1>' + esc(c.nombre) + "</h1><small>" + esc(c.objetivo || "Sin objetivo definido") + '</small><div class="cli-tags" style="margin-top:8px"><span class="tag est-' + est[0] + '">' + est[1] + "</span>" +
       (c.email ? '<span class="tag">' + esc(c.email) + "</span>" : "") + "</div></div></div>" +
       '<div class="acciones">' +
-      '<button class="accion" id="asignar"><span class="circ c-entreno">' + ico("pesa") + "</span>Rutina</button>" +
-      '<button class="accion" id="dietaCli"><span class="circ c-comida">' + ico("plato") + "</span>Dieta</button>" +
+      (conRut ? '<button class="accion" id="asignar"><span class="circ c-entreno">' + ico("pesa") + "</span>Rutina</button>" : "") +
+      (conNut ? '<button class="accion" id="dietaCli"><span class="circ c-comida">' + ico("plato") + "</span>Dieta</button>" : "") +
       (c.user_id ? '<button class="accion" id="medir"><span class="circ c-bien">' + ico("regla") + "</span>Medidas</button>" : '<button class="accion" id="invitar"><span class="circ c-racha">' + ico("enlace") + "</span>Invitar</button>") +
       '<button class="accion" id="mensajeCli"><span class="circ c-ok">' + ico("whatsapp") + "</span>Mensaje</button></div></section>" +
-      '<div class="contenido"><div class="kpi4">' +
+      '<div class="contenido">' + (conRut ? '<div class="kpi4">' +
       '<div><b class="' + (pctF == null ? "" : "c-" + cumpleClase(pctF)) + '">' + (metaF ? semana + "/" + metaF : semana) + "</b><small>Esta semana</small></div>" +
       "<div><b>" + (racha ? "🔥 " + racha : "0") + "</b><small>" + (racha === 1 ? "Semana seguida" : "Semanas seguidas") + "</small></div>" +
       "<div><b>" + ses.length + "</b><small>Entrenos</small></div>" +
-      "<div><b>" + (pesoU ? UI.num(pesoU.peso) : "–") + "</b><small>Peso (kg)</small></div></div>" +
-      '<div class="segmento pegado seg5" id="segF"><button data-p="resumen">Resumen</button><button data-p="semana">Semana</button><button data-p="entreno">Entreno</button><button data-p="comida">Comida</button><button data-p="medidas">Cuerpo</button></div>';
+      "<div><b>" + (pesoU ? UI.num(pesoU.peso) : "–") + "</b><small>Peso (kg)</small></div></div>" : "") +
+      '<div class="segmento pegado' + (PF.length === 5 ? " seg5" : "") + '" id="segF">' + PF.map(function (p) { return '<button data-p="' + p[0] + '">' + p[1] + "</button>"; }).join("") + "</div>";
 
     // ── Resumen ──
     html += '<div data-pan="resumen">';
     if (!c.user_id) html += '<div class="tarjeta aviso-card"><h3>Aún no entra a la app</h3><p>Mándale su enlace para que cree su cuenta y vea su programa.</p><button class="btn" style="margin-top:14px" id="invitar2">' + ico("whatsapp") + "Mandar invitación</button></div>";
-    html += '<div class="titulo-sec"><h2>Programa actual</h2></div><div class="tarjeta sin-relleno"><div class="lista">' +
-      (asig.length ? asig.map(function (a) {
+    if (conRut || conNut) html += '<div class="titulo-sec"><h2>Programa actual</h2></div><div class="tarjeta sin-relleno"><div class="lista">' +
+      (!conRut ? "" : asig.length ? asig.map(function (a) {
         var rt = rutPorId[a.rutina_id] || { nombre: "Rutina eliminada" };
         var n = (rt.bloques || []).reduce(function (t, b) { return t + b.items.length; }, 0);
         return '<div class="item" data-asig="' + a.id + '"><span class="ico cuadro c-entreno-bg">' + ico("pesa") + '</span><span class="txt"><div class="t1">' + esc(rt.nombre) +
           '</div><div class="t2">' + esc(UI.diasTxt(a.dias)) + " · " + n + " ejercicios" + (a.activa ? "" : " · pausada") + '</div></span><span class="chev">' + ico("der") + "</span></div>";
       }).join("") : '<div class="item" id="asignar3"><span class="ico cuadro c-entreno-bg">' + ico("mas") + '</span><span class="txt"><div class="t1">Asignar una rutina</div><div class="t2">Aún no tiene entrenamiento</div></span><span class="chev">' + ico("der") + "</span></div>") +
-      '<div class="item" id="progAlim"><span class="ico cuadro c-comida-bg"><span style="font-size:19px">🥗</span></span><span class="txt"><div class="t1">Plan de comida</div><div class="t2" id="progAlimTxt">Cargando…</div></span><span class="chev">' + ico("der") + "</span></div></div></div>";
+      (conNut ? '<div class="item" id="progAlim"><span class="ico cuadro c-comida-bg"><span style="font-size:19px">🥗</span></span><span class="txt"><div class="t1">Plan de comida</div><div class="t2" id="progAlimTxt">Cargando…</div></span><span class="chev">' + ico("der") + "</span></div>" : "") + "</div></div>";
     html += '<div id="cobroCli"></div>';
-    if (ses[0]) {
+    if (conRut && ses[0]) {
       var s0 = ses[0], vol0 = (s0.series || []).reduce(function (t, x) { return t + (Number(x.peso) || 0) * (Number(x.reps) || 0); }, 0);
       html += '<div class="titulo-sec"><h2>Último entrenamiento</h2></div><div class="tarjeta ult-ses" data-ses="' + s0.id + '"><div class="promo"><span class="rut-ico">' + ico("check") + '</span><div style="flex:1;min-width:0"><h3>' + esc(s0.rutina_nombre || "Rutina") +
         "</h3><p>" + esc(UI.fecha(s0.fecha)) + " · " + (s0.series || []).length + " series" + (vol0 ? " · " + Math.round(vol0).toLocaleString("es-MX") + " kg" : "") + "</p></div>" +
@@ -470,7 +480,7 @@
       try { sessionStorage.setItem("pulso_ficha_panel", pn); } catch (e) {}
     }
     var panel = "resumen"; try { panel = sessionStorage.getItem("pulso_ficha_panel") || "resumen"; } catch (e) {}
-    verPanel(panel);
+    verPanel(PF.some(function (p) { return p[0] === panel; }) ? panel : "resumen");
     UI.$$("#segF button").forEach(function (b) { b.onclick = function () { verPanel(b.dataset.p); }; });
 
     function graf(ref) { UI.$("#graf").innerHTML = UI.grafica(UI.serieFuerza(ses, ref), "kg"); }
@@ -480,11 +490,14 @@
     }
     UI.cargarFotos(app());
     UI.montarResumen(UI.$("#resumenCli"), { ses: ses, med: med, asig: asig });
-    if (V.fichaAlim) V.fichaAlim(UI.$("#alimCli"), c);
-    (V.planDeCliente ? V.planDeCliente(c.id) : Promise.resolve(null)).then(function (pd) {
-      var t = UI.$("#progAlimTxt"); if (t) t.textContent = pd ? pd.plan.nombre + " · desde " + UI.fecha(pd.asig.inicio) : "Sin plan · toca para asignar";
-    }).catch(function () {});
-    UI.$("#progAlim").onclick = function () { if (V.hojaAsignarDieta) V.hojaAsignarDieta({ clienteId: c.id }); };
+    if (conNut) {
+      if (V.fichaAlim) V.fichaAlim(UI.$("#alimCli"), c);
+      (V.planDeCliente ? V.planDeCliente(c.id) : Promise.resolve(null)).then(function (pd) {
+        var t = UI.$("#progAlimTxt"); if (t) t.textContent = pd ? pd.plan.nombre + " · desde " + UI.fecha(pd.asig.inicio) : "Sin plan · toca para asignar";
+      }).catch(function () {});
+      UI.$("#progAlim").onclick = function () { if (V.hojaAsignarDieta) V.hojaAsignarDieta({ clienteId: c.id }); };
+      UI.$("#dietaCli").onclick = function () { if (V.hojaAsignarDieta) V.hojaAsignarDieta({ clienteId: c.id }); };
+    }
     UI.$("#fotoCli").onchange = async function () {
       var f = this.files[0]; if (!f) return;
       try {
@@ -499,9 +512,8 @@
     ["#invitar", "#invitar2"].forEach(function (s) { var b = UI.$(s); if (b) b.onclick = function () { hojaInvitar(c); }; });
     ["#asignar", "#asignar3"].forEach(function (s) { var b = UI.$(s); if (b) b.onclick = function () { hojaAsignar({ clienteId: c.id, rutinas: rutinas }); }; });
     ["#medir", "#medir2"].forEach(function (s) { var b = UI.$(s); if (b) b.onclick = function () { V.hojaMedida(c); }; });
-    UI.$("#dietaCli").onclick = function () { if (V.hojaAsignarDieta) V.hojaAsignarDieta({ clienteId: c.id }); };
     UI.$("#mensajeCli").onclick = function () {
-      var dow = new Date().getDay(), aH = asig.find(function (x) { return x.activa && (x.dias || []).indexOf(dow) >= 0; });
+      var dow = new Date().getDay(), aH = conRut && asig.find(function (x) { return x.activa && (x.dias || []).indexOf(dow) >= 0; });
       hojaMensaje(c, { hoy: aH && rutPorId[aH.rutina_id] ? rutPorId[aH.rutina_id].nombre : "" });
     };
     UI.$$("[data-asig]").forEach(function (el) {
@@ -510,7 +522,7 @@
     UI.$$("[data-ses]").forEach(function (el) {
       el.onclick = function () { V.hojaSesion(ses.find(function (s) { return s.id === el.dataset.ses; })); };
     });
-    pintarSemanaCli(c, asig, rutPorId, ses);
+    if (conRut) pintarSemanaCli(c, asig, rutPorId, ses);
     pintarCobroCli(c).catch(function () {});
     var nuevo = null; try { nuevo = sessionStorage.getItem("pulso_pasos_nuevo"); } catch (e) {}
     if (nuevo === c.id) { try { sessionStorage.removeItem("pulso_pasos_nuevo"); } catch (e) {} setTimeout(function () { DB.cobrosListos().then(function (ok) { hojaPasos(c, rutinas, ok); }); }, 350); }
@@ -519,11 +531,13 @@
   function hojaPasos(c, rutinas, conCobro) {
     var n = c.nombre.split(" ")[0];
     function paso(num, k, icono, t1, t2) { return '<button class="item fila-btn paso" data-p="' + k + '"><span class="paso-num">' + num + '</span><span class="ico ' + icono + '">' + ico(k === "inv" ? "whatsapp" : k === "rut" ? "pesa" : k === "cob" ? "calendario" : "plato") + '</span><span class="txt"><div class="t1">' + t1 + '</div><div class="t2">' + t2 + '</div></span><span class="chev">' + ico("der") + "</span></button>"; }
-    UI.hoja("¡" + n + " ya está en tu lista! 🎉", '<p class="ayuda" style="margin:-8px 0 12px">Termina de prepararle su app en ' + (conCobro ? 4 : 3) + ' pasos. Puedes hacerlos ahora o después desde su ficha.</p>' +
-      '<div class="tarjeta sin-relleno"><div class="lista">' + paso(1, "inv", "c-racha-bg", "Mandarle su invitación", "Por WhatsApp, para que cree su cuenta") +
-      paso(2, "rut", "c-entreno-bg", "Asignarle una rutina", rutinas.length ? "Elige de tus " + rutinas.length + " rutinas y sus días" : "Primero crea una rutina en Entreno") +
-      paso(3, "die", "c-comida-bg", "Asignarle un plan de comida", "Opcional · de lunes a domingo") +
-      (conCobro ? paso(4, "cob", "c-bien-bg", "Configurar su mensualidad", "Fecha en que paga y monto, para recordarle a tiempo") : "") + "</div></div>" +
+    // Solo los pasos de las secciones encendidas, numerados seguidos
+    var PS = [["inv", "c-racha-bg", "Mandarle su invitación", "Por WhatsApp, para que cree su cuenta"],
+      sec("rutinas") && ["rut", "c-entreno-bg", "Asignarle una rutina", rutinas.length ? "Elige de tus " + rutinas.length + " rutinas y sus días" : "Primero crea una rutina en Entreno"],
+      sec("nutricion") && ["die", "c-comida-bg", "Asignarle un plan de comida", "Opcional · de lunes a domingo"],
+      conCobro && ["cob", "c-bien-bg", "Configurar su mensualidad", "Fecha en que paga y monto, para recordarle a tiempo"]].filter(Boolean);
+    UI.hoja("¡" + n + " ya está en tu lista! 🎉", '<p class="ayuda" style="margin:-8px 0 12px">Termina de prepararle su app en ' + PS.length + (PS.length === 1 ? " paso" : " pasos") + '. Puedes hacerlos ahora o después desde su ficha.</p>' +
+      '<div class="tarjeta sin-relleno"><div class="lista">' + PS.map(function (p, i) { return paso(i + 1, p[0], p[1], p[2], p[3]); }).join("") + "</div></div>" +
       '<button class="btn vidrio" data-cerrar style="margin-top:14px">Lo hago después</button>', function (h, cerrar) {
       UI.$$("[data-p]", h).forEach(function (b) {
         b.onclick = function () {
@@ -540,12 +554,13 @@
   function hojaMensaje(c, ctx) {
     var n = c.nombre.split(" ")[0], tel = String(c.telefono || "").replace(/\D/g, "");
     if (tel.length === 10) tel = "52" + tel;
+    var conRut = sec("rutinas");
     var P = [
-      ["💪", "Felicitar", "¡Buen entrenamiento, " + n + "! Vas muy bien, sigue así 💪"],
-      ["👋", "Ver cómo va", "Hola " + n + ", ¿cómo vas? Hace unos días que no entrenas, ¿todo bien? Aquí estoy para ayudarte."],
+      conRut ? ["💪", "Felicitar", "¡Buen entrenamiento, " + n + "! Vas muy bien, sigue así 💪"] : null,
+      conRut ? ["👋", "Ver cómo va", "Hola " + n + ", ¿cómo vas? Hace unos días que no entrenas, ¿todo bien? Aquí estoy para ayudarte."] : ["👋", "Ver cómo va", "Hola " + n + ", ¿cómo vas? Aquí estoy para ayudarte en lo que necesites."],
       ctx && ctx.hoy ? ["📅", "Recordar la rutina de hoy", n + ", hoy te toca " + ctx.hoy + ". ¡Tú puedes! Avísame cómo te fue."] : null,
-      ["🥗", "Recordar su comida", n + ", no olvides registrar tus comidas y cómo te sientes en la app, me ayuda mucho a ajustar tu plan."],
-      ["🔥", "Celebrar un logro", "¡Felicidades " + n + "! Superaste tu marca, se nota tu esfuerzo 🔥"],
+      sec("nutricion") ? ["🥗", "Recordar su comida", n + ", no olvides registrar tus comidas y cómo te sientes en la app, me ayuda mucho a ajustar tu plan."] : null,
+      conRut ? ["🔥", "Celebrar un logro", "¡Felicidades " + n + "! Superaste tu marca, se nota tu esfuerzo 🔥"] : null,
       ["📏", "Pedir medidas", n + ", esta semana toca registrar tus medidas y una foto de progreso en la app, ¿me ayudas?"]
     ].filter(Boolean);
     UI.hoja("Mensaje para " + n, (tel ? "" : '<p class="ayuda" style="margin:-8px 0 12px;color:var(--ambar)">No tiene teléfono guardado: WhatsApp te pedirá elegir el contacto.</p>') +
@@ -717,7 +732,7 @@
     app().innerHTML = UI.cargando();
     var hoy = DB.hoyISO(), mes = hoy.slice(0, 7);
     var r = await Promise.all([DB.sel("clientes", { entrenador_id: eid() }, { orden: "nombre" }), DB.cobrosListos()]);
-    var cab = A().bandaDemo() + '<section class="hero compacto"><div class="barra-sup" style="justify-content:space-between">' + atras(vuelta, vuelta ? "Clientes" : "Inicio") + "</div>";
+    var cab = A().bandaDemo() + '<section class="hero compacto"><div class="barra-sup" style="justify-content:space-between">' + atras(vuelta, vuelta ? "Alumnos" : "Inicio") + "</div>";
     if (!r[1]) {
       app().innerHTML = cab + '<h1 class="titulo-pag">Cobros</h1></section><div class="contenido"><div class="tarjeta"><h3>Todavía no está activado</h3><p>Falta un paso de instalación en la base de datos. Cuando se haga, aquí verás las mensualidades de tus alumnos.</p></div></div>';
       return;
@@ -736,7 +751,7 @@
     if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b>" +
       (sinMonto ? '<small class="cob-sinmonto">Sin contar ' + sinMonto + (sinMonto === 1 ? " alumno" : " alumnos") + " sin monto</small>" : "") + "</div></div>";
     html += '<p class="ayuda" id="lineaCorreos" hidden>Pulso le manda un correo a cada alumno 5 días antes. Si se vence, te avisamos por correo.</p>';
-    if (!datosPago() && !esMiembro()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
+    if (!datosPago()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
     var sinFecha = lista.filter(function (x) { return x.e.estado === "sin"; }).map(function (x) { return x.c; });
     // Primera vez: nadie tiene fecha todavía → explicar qué hacer antes de la lista
     if (sinFecha.length && sinFecha.length === lista.length) html += '<div class="tarjeta"><h3>Empieza aquí</h3><p>Toca a tu primer alumno, revisa la fecha en que empezó a pagar y su monto, y usa «Guardar y seguir» para pasar al siguiente. Pulso calcula cada mes quién está por pagar.</p></div>';
@@ -807,7 +822,7 @@
   /* Semana del alumno tipo calendario: rutina y comida de cada día, y si cumplió */
   async function pintarSemanaCli(c, asig, rutPorId, ses) {
     var cont = UI.$("#semanaCli"); if (!cont) return;
-    var pd = null; try { pd = V.planDeCliente ? await V.planDeCliente(c.id) : null; } catch (e) {}
+    var conNut = sec("nutricion"), pd = null; try { pd = conNut && V.planDeCliente ? await V.planDeCliente(c.id) : null; } catch (e) {}
     var DL = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], hoyI = DB.hoyISO();
     var lun = new Date(inicioSemana() + "T12:00:00"), asA = asig.filter(function (a) { return a.activa; });
     var meta = 0, hechos = 0, filas = "";
@@ -821,7 +836,7 @@
       var com = "";
       if (pd && V.indiceDia) { var dd = pd.plan.dias[V.indiceDia(pd.asig, pd.plan, iso)]; if (dd) { var tema = dd.nombre.replace(/^(Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo)\s*·?\s*/, ""), nc = (dd.comidas || []).length; com = "🥗 " + [tema, nc ? nc + (nc === 1 ? " comida" : " comidas") : "Sin comidas en el plan"].filter(Boolean).join(" · "); } }
       filas += '<div class="item sem-dia' + (iso === hoyI ? " hoy" : "") + '"><span class="ico sem-num"><small>' + DL[i].slice(0, 3) + "</small>" + f.getDate() + '</span><span class="txt"><div class="t1">' +
-        (rs.length ? esc(rs.map(function (r) { return r.nombre; }).join(" + ")) : '<span style="color:var(--suave)">Sin entrenamiento</span>') + '</div><div class="t2">' + esc(com || (pd ? "" : "Sin plan de alimentación")) + "</div></span>" + est + "</div>";
+        (rs.length ? esc(rs.map(function (r) { return r.nombre; }).join(" + ")) : '<span style="color:var(--suave)">Sin entrenamiento</span>') + '</div><div class="t2">' + esc(com || (pd || !conNut ? "" : "Sin plan de alimentación")) + "</div></span>" + est + "</div>";
     }
     var pct = meta ? Math.round(hechos / meta * 100) : null;
     cont.innerHTML = '<div class="tarjeta"><div class="promo"><div style="flex:1"><h3>' + (meta ? hechos + " de " + meta + " entrenamientos" : "Sin rutinas con días asignados") + "</h3><p>Semana del " +
@@ -926,7 +941,7 @@
         var musc = Array.from(new Set((r.bloques || []).reduce(function (t, b) { return t.concat(b.items.map(function (it) { return it.musculo || it.m || ""; })); }, []).filter(Boolean))).slice(0, 3);
         return '<a class="tarjeta rut-card" href="#/rutina/' + r.id + '"><div class="rut-top"><span class="rut-ico">' + ico("pesa") + '</span><div style="flex:1;min-width:0"><h3>' + esc(r.nombre) + "</h3>" +
           (r.descripcion ? "<p>" + esc(r.descripcion) + "</p>" : "") + '</div><span class="chev">' + ico("der") + '</span></div><div class="cli-tags" style="margin-top:12px">' +
-          '<span class="tag">' + ne + " ejercicios</span>" + '<span class="tag">~' + minutosRutina(r) + " min</span>" + '<span class="tag t-entreno">' + ico("clientes") + nc + (nc === 1 ? " cliente" : " clientes") + "</span>" +
+          '<span class="tag">' + ne + " ejercicios</span>" + '<span class="tag">~' + minutosRutina(r) + " min</span>" + '<span class="tag t-entreno">' + ico("clientes") + nc + (nc === 1 ? " alumno" : " alumnos") + "</span>" +
           musc.map(function (m) { return '<span class="tag">' + esc(m) + "</span>"; }).join("") + "</div></a>";
       }).join("") : '<div class="tarjeta"><div class="vacio">' + ico("rutinas") + (d.rutinas.length ? "Nada coincide." : "Aún no tienes rutinas. Crea la primera con el botón +.") + "</div></div>";
     }
@@ -994,7 +1009,7 @@
         ["", "RIR", "RPE", "%"].map(function (o) { return '<option value="' + o + '"' + (it.intTipo === o ? " selected" : "") + ">" + (o || "—") + "</option>"; }).join("") +
         '</select><input class="entrada" data-k="int" value="' + esc(it.int || "") + '" style="flex:1" inputmode="decimal"></div></div>' +
         campo("Tiempo", "tiempo", it.tiempo, "text", "30 s", "ancho2") +
-        '<div class="campo ancho4"><label>Nota para el cliente</label><input class="entrada izq" data-k="nota" value="' + esc(it.nota || "") + '" placeholder="Técnica, tempo, etc."></div></div>' +
+        '<div class="campo ancho4"><label>Nota para el alumno</label><input class="entrada izq" data-k="nota" value="' + esc(it.nota || "") + '" placeholder="Técnica, tempo, etc."></div></div>' +
         (b.items[i + 1] ? '<button class="liga-super" data-acc="une" style="background:none;border:0;cursor:pointer">' + ico("liga", ' width="15" height="15"') +
           (sigUnido ? "En superserie con el siguiente · separar" : "Unir con el siguiente (superserie / circuito)") + "</button>" : "") + "</div>";
     }
@@ -1115,7 +1130,7 @@
       };
       var bo = UI.$("#borrar");
       if (bo) bo.onclick = async function () {
-        if (!(await UI.confirmar("¿Eliminar “" + r.nombre + "”?", "Se quita también a los clientes que la tienen asignada. Su historial se conserva."))) return;
+        if (!(await UI.confirmar("¿Eliminar “" + r.nombre + "”?", "Se quita también a los alumnos que la tienen asignada. Su historial se conserva."))) return;
         try { await DB.del("rutinas", r.id); cambios = false; UI.aviso("Rutina eliminada"); A().ir("rutinas"); } catch (e) { UI.error(e); }
       };
     }
@@ -1354,22 +1369,37 @@
   V.ajustes = async function (seccion) {
     UI.tabbar(TABS, "ajustes");
     var e = A().ent, miembro = esMiembro();
-    // El miembro de un equipo no ve ni cambia la marca, el logo, los datos de pago ni los correos del dueño
+    // El miembro del equipo cambia lo mismo que el dueño (marca, logo, color, datos de pago, correos,
+    // apoyo y secciones), salvo la gestión del equipo. Necesita supabase/ajustes-equipo.sql (columna
+    // «secciones» + permiso en la base); sin él, el miembro no ve estas partes, como antes.
+    var puedeEditar = !miembro || "secciones" in e;
+    // «Tu nombre» es el de quien entra: para el miembro, su propia fila (A().yo), no la del dueño
+    var filaNombre = miembro ? A().yo : e;
     var interruptorCorreos = "correos_auto" in e ? // la columna solo existe si ya se corrió supabase/equipo.sql
       '<div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Correos automáticos</div><div class="t2" style="white-space:normal">Recordatorio al alumno 5 días antes y aviso diario de vencidos. Apágalo si prefieres mandarlos tú por WhatsApp.</div></span>' +
       '<input type="checkbox" class="switch" id="correosAuto"' + (e.correos_auto !== false ? " checked" : "") + ' aria-label="Correos automáticos"></label></div></div>' : "";
-    // Apoyo psicológico: solo el dueño y solo si ya se corrió supabase/ayuda.sql (la columna existe)
-    var interruptorAyuda = !miembro && "ayuda_activa" in e ?
-      '<div class="lbl grupo">Alumnos</div><div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Apoyo psicológico</div><div class="t2" style="white-space:normal">Tus alumnos ven un botón para pedir ayuda. Te llega la solicitud aquí en Inicio.</div></span>' +
+    // Apoyo psicológico: solo si ya se corrió supabase/ayuda.sql (la columna existe)
+    var interruptorAyuda = "ayuda_activa" in e ?
+      '<div class="tarjeta sin-relleno"><div class="lista"><label class="item"><span class="txt"><div class="t1">Apoyo psicológico</div><div class="t2" style="white-space:normal">Tus alumnos ven un botón para pedir ayuda. Te llega la solicitud aquí en Inicio.</div></span>' +
       '<input type="checkbox" class="switch" id="ayudaActiva"' + (e.ayuda_activa ? " checked" : "") + ' aria-label="Apoyo psicológico"></label></div></div>' : "";
+    // Secciones visibles: solo si ya se corrió supabase/ajustes-equipo.sql (la columna existe)
+    function interruptorSec(k, t1, t2) {
+      return '<label class="item"><span class="txt"><div class="t1">' + t1 + '</div><div class="t2" style="white-space:normal">' + t2 + "</div></span>" +
+        '<input type="checkbox" class="switch" data-seccion="' + k + '"' + (sec(k) ? " checked" : "") + ' aria-label="' + t1 + '"></label>';
+    }
+    var interruptoresSec = "secciones" in e ? '<div class="tarjeta sin-relleno"><div class="lista">' +
+      interruptorSec("rutinas", "Rutinas y entrenos", "Rutinas, ejercicios y el registro de entrenos de tus alumnos.") +
+      interruptorSec("nutricion", "Nutrición", "Planes de comida, recetario y registro de comidas.") + "</div></div>" +
+      '<p class="ayuda" style="margin:8px 4px 0">Al apagar una sección desaparece para ti, tu equipo y tus alumnos. No se borra nada: al encenderla, todo sigue ahí.</p>' : "";
+    var grupoAlumnos = interruptorAyuda || interruptoresSec ? '<div class="lbl grupo">Alumnos</div>' + interruptorAyuda + interruptoresSec : "";
     app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag">' + avatarEnt() + '<div class="cab-txt"><small>' + esc(e.marca || "Pulso") + "</small><h1>Ajustes</h1></div></div></section><div class=\"contenido\">" +
-      (miembro ? "" :
-      '<div class="lbl grupo">Tu marca</div><div class="tarjeta form">' +
-      '<p>Tus clientes ven tu logo, tu nombre de marca y tu color en su app.</p>' +
+      (!puedeEditar ? "" :
+      '<div class="lbl grupo">' + (miembro ? "Marca del equipo" : "Tu marca") + '</div><div class="tarjeta form">' +
+      "<p>" + (miembro ? "Los alumnos del equipo ven este logo, nombre de marca y color en su app." : "Tus alumnos ven tu logo, tu nombre de marca y tu color en su app.") + "</p>" +
       '<div style="display:flex;align-items:center;gap:14px"><div class="avatar grande" id="logoPrev">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.marca))) +
       '</div><label class="btn vidrio chico" style="cursor:pointer">' + ico("camara") + 'Cambiar logo<input type="file" accept="image/*" id="logo" class="oculto-vista"></label></div>' +
       '<div class="campo"><label>Nombre de tu marca</label><input class="entrada" id="marca" value="' + esc(e.marca || "") + '" placeholder="Ej. Team Fuerza"></div>' +
-      '<div class="campo"><label>Tu nombre</label><input class="entrada" id="nombre" value="' + esc(e.nombre || "") + '"></div>' +
+      (filaNombre ? '<div class="campo"><label>Tu nombre</label><input class="entrada" id="nombre" value="' + esc(filaNombre.nombre || "") + '"></div>' : "") +
       '<div class="campo"><label>Color</label><div class="colores" id="colores">' + COLORES.map(function (c) {
         return '<button style="background:' + c + '" data-c="' + c + '" class="' + (c.toLowerCase() === String(e.color).toLowerCase() ? "on" : "") + '" aria-label="Color ' + c + '"></button>'; }).join("") +
       '<input type="color" id="colorLibre" value="' + esc(e.color || "#3B7BFF") + '" style="width:40px;height:40px;border:0;background:none;padding:0;cursor:pointer" aria-label="Otro color"></div></div>' +
@@ -1377,10 +1407,11 @@
       '<div id="grupoCobros" hidden><div class="lbl grupo">Cobros</div><div class="tarjeta form">' +
       '<p>Tus alumnos ven estos datos en el aviso de su mensualidad y en su perfil. Escríbelos una sola vez.</p>' +
       '<div class="campo"><label>Datos para pagar</label><textarea class="entrada" id="datosPago" rows="3" placeholder="Ej. Transferencia a BBVA, cuenta 0123 4567 8901 a nombre de Juan Pérez, o efectivo en el gimnasio.">' + esc(e.datos_pago || "") + "</textarea></div>" +
-      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div>' + interruptorCorreos + "</div>" + interruptorAyuda) +
+      '<button class="btn" id="guardarPago">Guardar</button><a class="link-btn" href="#/cobros" style="text-align:center">Ver cobros de mis alumnos</a></div>' + interruptorCorreos + "</div>" + grupoAlumnos) +
       '<div id="grupoEquipo" hidden></div>' +
-      '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="instalarApp"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Instalar en tu celular</div><div class="t2">Tus clientes hacen lo mismo con su enlace</div></span><span class="chev">' + ico("der") + "</span></div>" +
-      '<a class="item" href="#/dietas/recetario"><span class="ico"><span style="font-size:18px">📖</span></span><span class="txt"><div class="t1">Recetario</div><div class="t2">57 recetas para tus planes</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
+      '<div class="lbl grupo">Mis datos</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="descargarDatos"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Descargar mis datos</div><div class="t2" style="white-space:normal">Alumnos, pagos y entrenos en archivos que abren en Excel</div></span><span class="chev">' + ico("der") + "</span></div></div></div>" +
+      '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="instalarApp"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">Instalar en tu celular</div><div class="t2">Tus alumnos hacen lo mismo con su enlace</div></span><span class="chev">' + ico("der") + "</span></div>" +
+      (sec("nutricion") ? '<a class="item" href="#/dietas/recetario"><span class="ico"><span style="font-size:18px">📖</span></span><span class="txt"><div class="t1">Recetario</div><div class="t2">57 recetas para tus planes</div></span><span class="chev">' + ico("der") + "</span></a>" : "") + "</div></div>" +
       '<div class="lbl grupo">Cuenta</div>' +
       '<div class="tarjeta sin-relleno" id="adminLink" hidden><div class="lista"><a class="item" href="#/admin"><span class="ico">' + ico("grafica") +
       '</span><span class="txt"><div class="t1">Panel de administrador</div><div class="t2">Quién usa Pulso y qué hace</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
@@ -1393,8 +1424,9 @@
     UI.$("#salir").onclick = function () { A().salir(); };
     // Dentro de la cuenta de un profe, el admin la ve igual que él: sin el enlace al panel
     if (DB.modo === "supabase" && !A().suplanta) DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
+    UI.$("#descargarDatos").onclick = hojaDescargar;
     pintarEquipo();
-    if (miembro) return;
+    if (!puedeEditar) return;
     var color = e.color;
     UI.$$("#colores [data-c]").forEach(function (b) { b.onclick = function () { color = b.dataset.c; UI.aplicarMarca(color); UI.$$("#colores [data-c]").forEach(function (x) { x.classList.toggle("on", x === b); }); }; });
     UI.$("#colorLibre").oninput = function () { color = this.value; UI.aplicarMarca(color); UI.$$("#colores [data-c]").forEach(function (x) { x.classList.remove("on"); }); };
@@ -1410,7 +1442,11 @@
     };
     UI.$("#guardarMarca").onclick = async function () {
       try {
-        A().ent = await DB.upd("entrenadores", eid(), { marca: UI.$("#marca").value.trim() || "Pulso", nombre: UI.$("#nombre").value.trim(), color: color });
+        var nom = UI.$("#nombre"), cambiosM = { marca: UI.$("#marca").value.trim() || "Pulso", color: color };
+        if (nom && !miembro) cambiosM.nombre = nom.value.trim();
+        A().ent = await DB.upd("entrenadores", eid(), cambiosM);
+        // El miembro guarda su nombre en su propia fila
+        if (nom && miembro && filaNombre && nom.value.trim() !== (filaNombre.nombre || "")) A().yo = await DB.upd("entrenadores", filaNombre.id, { nombre: nom.value.trim() });
         UI.aviso("Guardado ✓");
       } catch (er) { UI.error(er); }
     };
@@ -1447,7 +1483,93 @@
       } catch (er) { sw.checked = !si; UI.error(er); }
       sw.disabled = false;
     };
+    // Secciones: se guarda el objeto completo; una llave en false oculta esa sección (los datos no se tocan)
+    UI.$$("[data-seccion]").forEach(function (s) {
+      s.onchange = async function () {
+        var k = s.dataset.seccion, si = s.checked, rut = k === "rutinas";
+        var nuevas = Object.assign({}, A().ent.secciones || {}); if (si) delete nuevas[k]; else nuevas[k] = false;
+        s.disabled = true;
+        try {
+          A().ent = await DB.upd("entrenadores", eid(), { secciones: nuevas });
+          UI.tabbar(TABS, "ajustes"); // la pestaña aparece o desaparece al momento
+          var rec = UI.$('a[href="#/dietas/recetario"]'); if (k === "nutricion" && rec) rec.hidden = !si;
+          UI.aviso(si ? (rut ? "Rutinas y entrenos encendidos ✓" : "Nutrición encendida ✓") :
+            (rut ? "Rutinas y entrenos ocultos. No se borró nada: al encenderlos, todo sigue ahí." : "Nutrición oculta. No se borró nada: al encenderla, todo sigue ahí."));
+        } catch (er) { s.checked = !si; UI.error(er); }
+        s.disabled = false;
+      };
+    });
   };
+
+  /* ───────── Descargar mis datos (archivos CSV que abren en Excel) ─────────
+     Con BOM UTF-8 para que Excel lea bien los acentos; comas como separador y comillas solo donde hacen falta. */
+  function celdaCSV(v) {
+    if (v === null || v === undefined) return "";
+    var s = String(v);
+    // Un texto que empieza con = + - @ Excel lo toma como fórmula: se le pone ' delante (los teléfonos y números se quedan igual)
+    if (typeof v === "string" && /^[=@]|^[+\-](?![\d\s().]*$)/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function descargarCSV(nombre, filas) {
+    var csv = String.fromCharCode(0xFEFF) + filas.map(function (f) { return f.map(celdaCSV).join(","); }).join("\r\n") + "\r\n";
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+  }
+  V.__csv = { celda: celdaCSV }; // para revisar en la consola
+  // Todas las filas, de 1000 en 1000 (Supabase entrega como máximo 1000 por consulta)
+  async function todas(tabla, filtro, orden) {
+    var out = [], pag = 1000;
+    for (var i = 0; ; i += pag) {
+      var p = await DB.sel(tabla, filtro, Object.assign({ limite: pag, saltar: i }, orden || {}));
+      out = out.concat(p); if (p.length < pag) return out;
+    }
+  }
+  function fechaCSV(v) { return v ? String(v).slice(0, 10) : ""; }
+  function montoCSV(v) { var n = Number(v); return v === null || v === undefined || v === "" || !isFinite(n) ? "" : n; }
+  async function hojaDescargar() {
+    var cobrosOk = await DB.cobrosListos();
+    UI.hoja("Descargar mis datos", '<p class="ayuda" style="margin:-8px 0 12px">Cada archivo se guarda en tu celular o computadora y abre en Excel o Google Sheets.</p>' +
+      '<div class="tarjeta sin-relleno"><div class="lista">' +
+      '<button class="item fila-btn" data-d="alumnos"><span class="ico">' + ico("clientes") + '</span><span class="txt"><div class="t1">Alumnos</div><div class="t2" style="white-space:normal">Nombre, teléfono, correo, objetivo' + (cobrosOk ? ", mensualidad y estado de pago" : "") + "</div></span>" + '<span class="chev">' + ico("der") + "</span></button>" +
+      (cobrosOk ? '<button class="item fila-btn" data-d="pagos"><span class="ico">' + ico("calendario") + '</span><span class="txt"><div class="t1">Pagos</div><div class="t2" style="white-space:normal">Alumno, mes que paga, fecha de pago y monto</div></span><span class="chev">' + ico("der") + "</span></button>" : "") +
+      '<button class="item fila-btn" data-d="entrenos"><span class="ico">' + ico("pesa") + '</span><span class="txt"><div class="t1">Entrenos</div><div class="t2" style="white-space:normal">Alumno, fecha, rutina, calificación y comentario</div></span><span class="chev">' + ico("der") + "</span></button>" +
+      "</div></div>", function (h) {
+      UI.$$("[data-d]", h).forEach(function (b) {
+        b.onclick = async function () {
+          if (b.disabled) return; b.disabled = true;
+          try { var n = await descargar(b.dataset.d, cobrosOk); UI.aviso(n === 1 ? "Archivo descargado · 1 fila ✓" : "Archivo descargado · " + n + " filas ✓"); }
+          catch (er) { UI.error(er); }
+          b.disabled = false;
+        };
+      });
+    });
+  }
+  async function descargar(tipo, cobrosOk) {
+    var hoy = DB.hoyISO(), id = eid();
+    var cls = await todas("clientes", { entrenador_id: id }, { orden: "nombre" });
+    var nombreDe = {}; cls.forEach(function (c) { nombreDe[c.id] = c.nombre; });
+    var filas;
+    if (tipo === "alumnos") {
+      filas = [["Nombre", "Teléfono", "Correo", "Objetivo", "Activo"].concat(cobrosOk ? ["Inicio de cobro", "Monto", "Próximo pago", "Estado"] : [])].concat(cls.map(function (c) {
+        var f = [c.nombre || "", c.telefono || "", c.email || "", c.objetivo || "", c.activo === false ? "no" : "sí"];
+        if (cobrosOk) { var e = K.estadoCobro(c, hoy); f.push(fechaCSV(c.cobro_inicio), montoCSV(K.montoDe(c)), fechaCSV(e.proximo), K.NOMBRE[e.estado] || ""); }
+        return f;
+      }));
+    } else if (tipo === "pagos") {
+      var ps = await todas("pagos", { entrenador_id: id }, { orden: "periodo", desc: true });
+      filas = [["Alumno", "Mes que paga", "Fecha de pago", "Monto"]].concat(ps.map(function (p) {
+        return [nombreDe[p.cliente_id] || "", fechaCSV(p.periodo), fechaCSV(p.pagado_el), montoCSV(p.monto)];
+      }));
+    } else {
+      var ss = await todas("sesiones", { entrenador_id: id, terminada: true }, { orden: "fecha", desc: true });
+      filas = [["Alumno", "Fecha", "Rutina", "Calificación", "Comentario"]].concat(ss.map(function (s) {
+        return [nombreDe[s.cliente_id] || "", fechaCSV(s.fecha), s.rutina_nombre || "", s.calificacion == null ? "" : s.calificacion, s.comentario || ""];
+      }));
+    }
+    descargarCSV(tipo + "-" + hoy + ".csv", filas);
+    return filas.length - 1;
+  }
 
   /* ───────── Solicitudes de ayuda (apoyo psicológico) ─────────
      Las ven el profe y los miembros de su equipo. Si aún no se corrió supabase/ayuda.sql, no aparece nada. */
@@ -1542,7 +1664,7 @@
   function hojaInvitarProfe(codigo) {
     var url = A().enlaceEquipo(codigo), marca = A().ent.marca || "Pulso";
     var msg = "Hola, te invito a mi equipo" + (marca !== "Pulso" ? " de " + marca : "") + " en Pulso para que llevemos juntos a los alumnos. Entra aquí con tu cuenta de entrenador (o crea una): " + url;
-    UI.hoja("Invitar a otro profe", '<p style="color:var(--suave);margin:0 0 14px;line-height:1.4">Con este enlace, el otro profe entra con su propia cuenta y ve tus mismos alumnos, rutinas, dietas y cobros. No podrá cambiar tu marca, tus datos de pago ni invitar a nadie.</p>' +
+    UI.hoja("Invitar a otro profe", '<p style="color:var(--suave);margin:0 0 14px;line-height:1.4">Con este enlace, el otro profe entra con su propia cuenta y ve tus mismos alumnos, rutinas, dietas y cobros. También puede cambiar los ajustes de la cuenta (marca, datos de pago, correos y secciones), pero no invitar ni quitar profes.</p>' +
       '<div class="tarjeta" style="word-break:break-all;font-size:14px;color:var(--suave)">' + esc(url) + '</div><div class="form" style="margin-top:14px">' +
       '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">' + ico("whatsapp") + "Mandar por WhatsApp</a>" +
       '<button class="btn vidrio" id="copiar">' + ico("copiar") + "Copiar enlace</button>" +
@@ -1818,8 +1940,7 @@
       var filas = [["Nombre", "Correo", "Rol", "Marca / entrenador", "Alta", "Último acceso", "Tiene cuenta"]].concat(todos.map(function (u) {
         return [u.nombre, u.email || "", u.rol, u.marca || "", u.alta ? String(u.alta).slice(0, 10) : "", u.ultimo ? String(u.ultimo).slice(0, 16).replace("T", " ") : "", u.cuenta ? "sí" : "no"];
       }));
-      var csv = "﻿" + filas.map(function (f) { return f.map(function (x) { return '"' + String(x).replace(/"/g, '""') + '"'; }).join(","); }).join("\n");
-      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "pulso-usuarios-" + DB.hoyISO() + ".csv"; a.click();
+      descargarCSV("pulso-usuarios-" + DB.hoyISO() + ".csv", filas);
       UI.aviso("Lista descargada ✓");
     };
     lista();

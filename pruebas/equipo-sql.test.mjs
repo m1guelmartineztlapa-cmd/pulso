@@ -1,4 +1,4 @@
-// Prueba OPCIONAL de supabase/equipo.sql en un Postgres local (PGlite), sin tocar la base real.
+// Prueba OPCIONAL de supabase/equipo.sql y supabase/ajustes-equipo.sql en un Postgres local (PGlite), sin tocar la base real.
 // No es parte de las pruebas obligatorias (esas no usan dependencias). Para correrla:
 //   1) en una carpeta fuera del repo:  npm install @electric-sql/pglite@0.2.17
 //   2) desde la raíz del repo:          PGLITE=<esa carpeta> node pruebas/equipo-sql.test.mjs
@@ -37,6 +37,10 @@ try { await db.exec(`drop function recordatorios_del_dia(text);`); await db.exec
 prueba("Sin recordatorios.sql falla con mensaje claro", /recordatorios\.sql/.test(err || ""), err);
 await db.exec("rollback").catch(() => {});
 await db.exec(leer("recordatorios.sql"));
+err = null;
+try { await db.exec(leer("ajustes-equipo.sql")); } catch (e) { err = e.message; }
+prueba("ajustes-equipo.sql sin equipo.sql falla con mensaje claro", /equipo\.sql/.test(err || ""), err);
+await db.exec("rollback").catch(() => {});
 const polAntes = (await db.query(`select tablename, policyname, qual, with_check from pg_policies where policyname not like 'p_equipo%' order by 1,2`)).rows;
 await db.exec(leer("equipo.sql"));
 await db.exec(leer("equipo.sql")); // segunda vez: debe ser repetible
@@ -45,6 +49,13 @@ const polDespues = (await db.query(`select tablename, policyname, qual, with_che
 prueba("Ninguna regla existente cambió", JSON.stringify(polAntes) === JSON.stringify(polDespues));
 const nEq = (await db.query(`select count(*)::int n from pg_policies where policyname like 'p_equipo%'`)).rows[0].n;
 prueba("Reglas p_equipo_* creadas (11 tablas + 6 de archivos)", nEq === 17, nEq);
+const polAntesAj = (await db.query(`select tablename, policyname, qual, with_check from pg_policies where policyname <> 'p_equipo_ent_editar' order by 1,2`)).rows;
+await db.exec(leer("ajustes-equipo.sql"));
+await db.exec(leer("ajustes-equipo.sql")); // segunda vez: debe ser repetible
+prueba("ajustes-equipo.sql corre dos veces seguidas sin error", true);
+const polDespuesAj = (await db.query(`select tablename, policyname, qual, with_check from pg_policies where policyname <> 'p_equipo_ent_editar' order by 1,2`)).rows;
+prueba("ajustes-equipo.sql no cambia ninguna regla existente", JSON.stringify(polAntesAj) === JSON.stringify(polDespuesAj));
+prueba("…y agrega solo p_equipo_ent_editar", (await db.query(`select count(*)::int n from pg_policies where policyname = 'p_equipo_ent_editar'`)).rows[0].n === 1);
 
 // Datos: O = dueño (2 alumnos), M = miembro (cuenta de entrenador vacía), X = otro profe con 1 alumno, A = alumno de O
 const O = "11111111-1111-4111-8111-111111111111", M = "22222222-2222-4222-8222-222222222222", X = "33333333-3333-4333-8333-333333333333", A = "44444444-4444-4444-8444-444444444444";
@@ -73,6 +84,8 @@ const falla = async (fn) => { try { await fn(); return null; } catch (e) { retur
 console.log("Valores por defecto");
 prueba("correos_auto = true para los profes que ya existían", (await q1(`select bool_and(correos_auto) b from entrenadores`))[0].b === true);
 prueba("codigo_equipo vacío hasta abrir Equipo", (await q1(`select count(*)::int n from entrenadores where codigo_equipo is not null`))[0].n === 0);
+prueba("secciones = {} (todo encendido) para los profes que ya existían", (await q1(`select bool_and(secciones = '{}'::jsonb) b from entrenadores`))[0].b === true);
+prueba("secciones solo acepta un objeto", /secciones_objeto/.test((await falla(() => q1(`update entrenadores set secciones = '[]'::jsonb where id = '${O}'`))) || ""));
 
 console.log("Antes de unirse");
 prueba("M no ve los alumnos de O", (await como(M, () => q1(`select * from clientes where entrenador_id = '${O}'`))).length === 0);
@@ -114,10 +127,25 @@ prueba("M no puede registrar un pago de O para un alumno de X", /row-level secur
 e1 = await como(M, () => falla(() => q1(`insert into clientes (entrenador_id, nombre) values ('${X}','intruso')`)));
 prueba("M no puede crear alumnos para X", /row-level security/.test(e1 || ""), e1);
 
+console.log("Ajustes: el miembro puede lo mismo que el dueño, menos el enlace");
+await como(M, async () => {
+  const u = await q1(`update entrenadores set marca = 'Judo Club 2', color = '#123456', logo_url = 'https://x/logo.jpg', datos_pago = 'Cuenta 999', correos_auto = false, secciones = '{"nutricion": false}'::jsonb where id = '${O}' returning marca, datos_pago, correos_auto, secciones`);
+  prueba("M cambia marca, logo, color, datos de pago, correos, apoyo y secciones de O", u.length === 1 && u[0].marca === "Judo Club 2" && u[0].datos_pago === "Cuenta 999" && u[0].correos_auto === false && u[0].secciones.nutricion === false, u);
+});
+prueba("…(como() deshace: la fila de O sigue igual afuera)", (await q1(`select marca from entrenadores where id='${O}'`))[0].marca === "Judo Club");
+e1 = await como(M, () => falla(() => q1(`update entrenadores set codigo_equipo = 'robado123' where id = '${O}'`)));
+prueba("M no puede cambiar codigo_equipo de O (candado)", /enlace de invitación/.test(e1 || ""), e1);
+e1 = await como(M, () => falla(() => q1(`update entrenadores set marca = 'Y', codigo_equipo = null where id = '${O}'`)));
+prueba("M no puede borrar codigo_equipo aunque cambie otra cosa a la vez", /enlace de invitación/.test(e1 || ""), e1);
+e1 = await como(M, () => falla(() => q1(`update entrenadores set id = '${M}' where id = '${O}'`)));
+prueba("M no puede cambiar el id de la fila de O", !!e1, e1);
+prueba("X (otro equipo) no cambia nada de O", (await como(X, () => q1(`update entrenadores set marca = 'X', datos_pago = 'x', secciones = '{"rutinas": false}'::jsonb, codigo_equipo = 'robado456' where id = '${O}' returning id`))).length === 0);
+prueba("Un alumno de O no cambia nada de O", (await como(A, () => q1(`update entrenadores set marca = 'A' where id = '${O}' returning id`))).length === 0);
+prueba("El dueño cambia sus secciones", (await como(O, () => q1(`update entrenadores set secciones = '{"rutinas": false}'::jsonb where id = '${O}' returning secciones`)))[0]?.secciones.rutinas === false);
+prueba("El alumno lee las secciones de su profe", (await como(A, () => q1(`select secciones from entrenadores where id = '${O}'`)))[0]?.secciones !== undefined);
+prueba("La fila de O sigue igual", JSON.stringify(await q1(`select datos_pago, correos_auto, codigo_equipo, marca, secciones from entrenadores where id='${O}'`)) === JSON.stringify([{ datos_pago: "Cuenta 123", correos_auto: true, codigo_equipo: cod, marca: "Judo Club", secciones: {} }]));
+
 console.log("Lo que el miembro NO puede");
-const upd = await como(M, () => q1(`update entrenadores set datos_pago = 'otra', correos_auto = false, codigo_equipo = 'robado123', marca = 'X' where id = '${O}' returning id`));
-prueba("M no cambia la fila de O (marca, datos de pago, correos, código)", upd.length === 0);
-prueba("…y la fila de O sigue igual", JSON.stringify(await q1(`select datos_pago, correos_auto, codigo_equipo, marca from entrenadores where id='${O}'`)) === JSON.stringify([{ datos_pago: "Cuenta 123", correos_auto: true, codigo_equipo: cod, marca: "Judo Club" }]));
 prueba("M no borra la fila de O", (await como(M, () => q1(`delete from entrenadores where id = '${O}' returning id`))).length === 0);
 e1 = await como(M, () => falla(() => q1(`select * from equipo_miembros`)));
 prueba("Nadie lee equipo_miembros directo por la API", /permission denied/.test(e1 || ""), e1);

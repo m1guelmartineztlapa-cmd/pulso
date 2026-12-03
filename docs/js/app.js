@@ -35,6 +35,14 @@
   // Correo de la cuenta que se está viendo (si el admin entró a otra cuenta, el de esa persona, nunca el suyo)
   APP.correo = function () { return APP.suplanta ? (APP.suplanta.email || "") : ((APP.usuario && APP.usuario.email) || ""); };
   APP.app = function () { return UI.$("#app"); };
+  // Secciones que el profe puede ocultar (Ajustes › Secciones): "rutinas" y "nutricion".
+  // Sin supabase/ajustes-equipo.sql la columna no existe y todo queda encendido, como siempre.
+  APP.seccion = function (n) { var s = APP.ent && APP.ent.secciones; return !(s && typeof s === "object" && s[n] === false); };
+  // Pantallas que pertenecen a cada sección: si está apagada, se abre Inicio en su lugar
+  var RUTAS_SECCION = {
+    entrenador: { rutinas: "rutinas", rutina: "rutinas", biblioteca: "rutinas", dietas: "nutricion", dieta: "nutricion" },
+    cliente: { entrenos: "rutinas", entrenar: "rutinas", comida: "nutricion" }
+  };
 
   function bandaDemo() {
     if (APP.esAdmin && APP.suplanta)
@@ -159,6 +167,8 @@
     if (!APP.rol) { UI.tabbar(null); return pantallaSinRol(); }
     UI.aplicarMarca(APP.ent && APP.ent.color);
     var mapa = VISTAS[APP.rol];
+    var secR = (RUTAS_SECCION[APP.rol] || {})[r.nombre];
+    if (secR && !APP.seccion(secR)) { try { history.replaceState(null, "", "#/"); } catch (e) {} r = { nombre: "", params: [] }; }
     var vista = mapa[r.nombre] || mapa[""];
     window.scrollTo(0, 0);
     try { await vista.apply(null, r.params); } catch (e) { UI.error(e); app.innerHTML = '<div class="vacio" style="padding-top:120px">Algo salió mal. <a href="#/" style="color:var(--brand-2)">Volver al inicio</a></div>'; }
@@ -180,11 +190,11 @@
         '<div class="entrar-pills"><span>💪 Rutinas</span><span>🥗 Nutrición</span><span>📈 Progreso</span></div></div>' + avisoEq +
         (demo ?
           '<div class="form"><button class="btn" data-demo="entrenador@demo">' + ico("rutinas") + 'Entrar como entrenador</button>' +
-          '<button class="btn vidrio" data-demo="cliente@demo">' + ico("persona") + 'Entrar como cliente</button>' +
+          '<button class="btn vidrio" data-demo="cliente@demo">' + ico("persona") + 'Entrar como alumno</button>' +
           '<button class="btn vidrio" data-demo="profe2@demo">' + ico("clientes") + 'Entrar como segundo profe</button>' +
           '<p class="nota-demo">Estás en el modo demo, con datos de ejemplo. Cuando se conecte la base de datos, aquí saldrá el inicio de sesión real.</p></div>'
           :
-          '<div class="form"><div class="segmento"><button data-modo="cliente" class="' + (modo === "cliente" ? "on" : "") + '">Soy cliente</button>' +
+          '<div class="form"><div class="segmento"><button data-modo="cliente" class="' + (modo === "cliente" ? "on" : "") + '">Soy alumno</button>' +
           '<button data-modo="entrenador" class="' + (modo === "entrenador" ? "on" : "") + '">Soy entrenador</button></div>' +
           '<div class="campo"><input class="entrada" id="email" type="email" autocomplete="email" placeholder="Correo"></div>' +
           '<div class="campo"><input class="entrada" id="clave" type="password" autocomplete="' + (crear ? "new-password" : "current-password") + '" placeholder="Contraseña"></div>' +
