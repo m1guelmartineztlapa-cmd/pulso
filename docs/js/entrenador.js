@@ -16,6 +16,28 @@
   function app() { return UI.$("#app"); }
   function eid() { return A().ent.id; }
 
+  /* Globito rojo en la pestaña «Inicio» con lo que el profe tiene pendiente: solicitudes de ayuda
+     sin atender y pagos por confirmar. Se actualiza al abrir Inicio, al cambiar de pantalla y al
+     volver a la app (como mucho una vez cada 30 s). Si falta un SQL, esa parte cuenta 0. */
+  var ultAvisos = 0;
+  async function avisosInicio() {
+    var ap = A();
+    if (!ap || ap.rol !== "entrenador" || !ap.ent || Date.now() - ultAvisos < 30000) return;
+    ultAvisos = Date.now();
+    var id = ap.ent.id, hoy = DB.hoyISO();
+    var r = await Promise.all([
+      DB.ayudaLista().then(function (ok) { return ok ? DB.sel("solicitudes_ayuda", { entrenador_id: id, atendida: false }) : []; }).catch(function () { return []; }),
+      DB.cobrosListos().then(function (ok) { return ok ? DB.sel("clientes", { entrenador_id: id }) : []; }).catch(function () { return []; })
+    ]);
+    if (!A().ent || A().ent.id !== id) return; // cambió de cuenta mientras tanto
+    var cls = {}; r[1].forEach(function (c) { cls[c.id] = c; });
+    var ayuda = r[0].filter(function (s) { return cls[s.cliente_id] || !r[1].length; }).length;
+    var porConfirmar = r[1].filter(function (c) { return c.activo && window.COBROS.estadoCobro(c, hoy).estado === "por_confirmar"; }).length;
+    UI.badge("inicio", ayuda + porConfirmar);
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) avisosInicio(); });
+  window.addEventListener("hashchange", function () { setTimeout(avisosInicio, 0); });
+
   function avatarEnt() {
     var e = A().ent;
     return '<a class="avatar" href="#/ajustes" aria-label="Ajustes">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.nombre || e.marca))) + "</a>";
@@ -163,6 +185,9 @@
     html += "</div>";
     app().innerHTML = html;
     enlazarAyuda(ayudas, porIdCli);
+    // Globito en «Inicio»: solicitudes de ayuda y pagos por confirmar (lo mismo que avisosInicio)
+    UI.badge("inicio", ayudas.filter(function (s) { return !s.atendida && porIdCli[s.cliente_id]; }).length + cobs.filter(function (x) { return x.e.estado === "por_confirmar"; }).length);
+    ultAvisos = Date.now();
     UI.cargarFotos(app());
     if (cobs.length) enlazarFilasCobro(UI.$("#cobrosIni"), cobs, function (c) { try { sessionStorage.setItem("pulso_ficha_panel", "resumen"); } catch (e) {} A().ir("cliente/" + c.id); });
     UI.$("#crear").onclick = function () {
