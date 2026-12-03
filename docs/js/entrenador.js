@@ -584,16 +584,44 @@
     };
   }
   /* «Pagado» / «Confirmar»: guarda el pago del periodo que vencía, recorre el próximo pago un mes y limpia el aviso del alumno */
+  /* Nunca dos pagos del mismo mes: antes de guardar se vuelve a leer al alumno (otro profe del equipo
+     pudo registrarlo hace un momento) y se revisa el historial; después de guardar, si dos profes
+     guardaron el mismo mes a la vez, se queda el primero y el otro se borra solo. */
+  function mismoPeriodo(a, b) { return String(a || "").slice(0, 10) === String(b || "").slice(0, 10); }
+  async function pagosDelPeriodo(cid, periodo) {
+    var ps = await DB.sel("pagos", { cliente_id: cid }, { orden: "periodo", desc: true, limite: 24 });
+    return ps.filter(function (x) { return mismoPeriodo(x.periodo, periodo); })
+      .sort(function (a, b) { return String(a.creado || "").localeCompare(String(b.creado || "")) || String(a.id).localeCompare(String(b.id)); });
+  }
   async function marcarPagado(c) {
-    var hoy = DB.hoyISO(), e = K.estadoCobro(c, hoy);
-    if (!e.proximo) return;
-    var antes = { cobro_proximo: c.cobro_proximo || null, pago_avisado: c.pago_avisado || null };
-    var p = await DB.ins("pagos", { entrenador_id: c.entrenador_id || eid(), cliente_id: c.id, periodo: e.proximo, monto: e.monto, pagado_el: hoy });
-    try { await DB.upd("clientes", c.id, { cobro_proximo: K.sumarMes(e.proximo, K.diaAncla(c)), pago_avisado: null }); }
+    var hoy = DB.hoyISO(), visto = K.estadoCobro(c, hoy);
+    if (!visto.proximo) return;
+    var f = await DB.uno("clientes", { id: c.id });
+    if (!f) { UI.aviso("Este alumno ya no existe.", true); return A().recargarEnSitio(); }
+    var e = K.estadoCobro(f, hoy);
+    if (!mismoPeriodo(e.proximo, visto.proximo)) { UI.aviso("Este pago ya lo registró alguien más. Te muestro cómo quedó.", true); return A().recargarEnSitio(); }
+    // Pago adelantado (aún no le toca): se pide confirmar para no recorrer un mes por un toque de más
+    if (e.estado === "al_corriente" && !(await UI.confirmar("¿Registrar un pago adelantado?", primerNombre(f) + " está al corriente. Se anota su mensualidad del " + K.fechaMedia(e.proximo, hoy) +
+      " y su próximo pago pasa al " + K.fechaMedia(K.sumarMes(e.proximo, K.diaAncla(f)), hoy) + ".", "Registrar pago"))) return;
+    if ((await pagosDelPeriodo(f.id, e.proximo)).length) {
+      // Ya estaba en el historial (por ejemplo, un intento anterior que no terminó): solo se recorre el próximo
+      await DB.upd("clientes", f.id, { cobro_proximo: K.sumarMes(e.proximo, K.diaAncla(f)), pago_avisado: null });
+      UI.aviso("Ese mes ya estaba registrado ✓"); return A().recargarEnSitio();
+    }
+    var antes = { cobro_proximo: f.cobro_proximo || null, pago_avisado: f.pago_avisado || null }, nuevoProx = K.sumarMes(e.proximo, K.diaAncla(f));
+    var p = await DB.ins("pagos", { entrenador_id: f.entrenador_id || eid(), cliente_id: f.id, periodo: e.proximo, monto: e.monto, pagado_el: hoy });
+    var mismos = await pagosDelPeriodo(f.id, e.proximo).catch(function () { return [p]; });
+    if (mismos.length > 1 && mismos[0].id !== p.id) {
+      try { await DB.del("pagos", p.id); } catch (e3) {}
+      UI.aviso("Este pago ya lo registró alguien más hace un momento.", true); return A().recargarEnSitio();
+    }
+    try { await DB.upd("clientes", f.id, { cobro_proximo: nuevoProx, pago_avisado: null }); }
     catch (er) { try { await DB.del("pagos", p.id); } catch (e2) {} throw er; }
-    avisoDeshacer((e.estado === "por_confirmar" ? "Pago confirmado · " : "Pago registrado · ") + primerNombre(c), async function () {
+    avisoDeshacer((e.estado === "por_confirmar" ? "Pago confirmado · " : "Pago registrado · ") + primerNombre(f), async function () {
+      var g = await DB.uno("clientes", { id: f.id });
+      if (!g || !mismoPeriodo(g.cobro_proximo, nuevoProx)) { UI.aviso("No se deshizo: su mensualidad cambió mientras tanto. Revísala en su ficha.", true); return A().recargarEnSitio(); }
       await DB.del("pagos", p.id);
-      await DB.upd("clientes", c.id, antes);
+      await DB.upd("clientes", f.id, antes);
       UI.aviso("Pago deshecho"); A().recargarEnSitio();
     });
     A().recargarEnSitio();
@@ -616,7 +644,7 @@
       if (!x) return;
       el.onclick = function (ev) { if (ev.target.closest("[data-pagar],[data-wa]")) return; alTocar(x.c); };
       var b = el.querySelector("[data-pagar]");
-      if (b) b.onclick = async function () { b.disabled = true; try { await marcarPagado(x.c); } catch (er) { UI.error(er); b.disabled = false; } };
+      if (b) b.onclick = async function () { if (b.disabled) return; b.disabled = true; try { await marcarPagado(x.c); } catch (er) { UI.error(er); } b.disabled = false; };
     });
   }
   /* Hoja para poner o cambiar la fecha de inicio y el monto.
@@ -633,7 +661,7 @@
       '<p class="ayuda" id="kProx" style="margin-top:-6px"></p>' +
       '<label class="item" id="kYaFila" style="padding:6px 4px" hidden><span class="txt"><div class="t1">Ya pagó este mes</div><div class="t2" id="kYaTxt" style="white-space:normal"></div></span>' +
       '<input type="checkbox" id="kYa" checked style="width:22px;height:22px"></label>' +
-      '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 600" value="' + esc(montoVal == null ? "" : String(montoVal)) + '"></div>' +
+      '<div class="campo"><label>Monto al mes (opcional)</label><input class="entrada" id="kMonto" inputmode="decimal" placeholder="Ej. 1200" value="' + esc(montoVal == null ? "" : String(montoVal)) + '"></div>' +
       '<p class="ayuda" style="margin-top:-6px">Se cobra cada mes el mismo día de la fecha de inicio. Sin fecha no hay cobro ni recordatorios (útil para becados).</p>' +
       (nuevo && cola.length ? '<button class="btn" id="kSeguir">' + ico("check") + "Guardar y seguir con " + esc(primerNombre(cola[0])) + '</button><button class="btn vidrio" id="kGuardar">Guardar y terminar</button>' :
         '<button class="btn" id="kGuardar">' + ico("check") + "Guardar</button>") +
@@ -652,8 +680,8 @@
       }
       ini.oninput = vista; ini.onchange = vista; ya.onchange = vista; vista();
       async function guardar(btn, seguir) {
-        var v = ini.value, mt = h.querySelector("#kMonto").value.replace(/[$,\s]/g, ""), m = mt === "" ? null : Number(mt);
-        if (m !== null && !(m >= 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 600", true);
+        var v = ini.value, m = K.leerMonto(h.querySelector("#kMonto").value);
+        if (m !== null && !(m >= 0)) return UI.aviso("Escribe el monto solo con números, por ejemplo 1200", true);
         if (m === 0) m = null; // $0 = sin monto
         var datos = { cobro_inicio: v || null, cobro_monto: m };
         var pc = v ? calculo(v) : { proximo: null, periodoPagado: null };
@@ -662,7 +690,8 @@
         try {
           // Si ya pagó este mes, se anota ese pago (historial y «Cobrado este mes» cuadran)
           var pago = null;
-          if (pc.periodoPagado && datos.cobro_proximo) pago = await DB.ins("pagos", { entrenador_id: c.entrenador_id || eid(), cliente_id: c.id, periodo: pc.periodoPagado, monto: m, pagado_el: hoy });
+          // (si ese mes ya estaba en su historial, no se anota otra vez)
+          if (pc.periodoPagado && datos.cobro_proximo && !(await pagosDelPeriodo(c.id, pc.periodoPagado)).length) pago = await DB.ins("pagos", { entrenador_id: c.entrenador_id || eid(), cliente_id: c.id, periodo: pc.periodoPagado, monto: m, pagado_el: hoy });
           try { await DB.upd("clientes", c.id, datos); }
           catch (e1) { if (pago) { try { await DB.del("pagos", pago.id); } catch (e2) {} } throw e1; }
           if (m) { try { localStorage.setItem("pulso_ult_monto_" + eid(), String(m)); } catch (e) {} }
@@ -697,12 +726,15 @@
     var lista = r[0].filter(function (c) { return c.activo; }).map(function (c) { return { c: c, e: K.estadoCobro(c, hoy) }; }).sort(ordenCobro);
     var finMes = mes + "-31";
     var cobrado = pagosMes.filter(function (p) { return String(p.pagado_el).slice(0, 7) === mes; }).reduce(function (t, p) { return t + (Number(p.monto) || 0); }, 0);
-    var pendiente = lista.filter(function (x) { return x.e.proximo && x.e.proximo <= finMes && x.e.monto; }).reduce(function (t, x) { return t + x.e.monto; }, 0);
+    // Por cobrar = cada mensualidad sin pagar hasta fin de mes (si debe dos meses, cuentan las dos)
+    var pendiente = lista.reduce(function (t, x) { return t + K.porCobrarHasta(x.c, finMes); }, 0);
+    var sinMonto = lista.filter(function (x) { return !x.e.monto && K.pendientes(x.c, finMes).length; }).length;
     var hayMontos = cobrado > 0 || lista.some(function (x) { return x.e.monto; });
     var nVenc = lista.filter(function (x) { return x.e.estado === "vencido"; }).length;
     var MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
     var html = cab + '<h1 class="titulo-pag">Cobros</h1><p class="sub-pag">' + lista.length + (lista.length === 1 ? " alumno activo" : " alumnos activos") + (nVenc ? " · " + nVenc + (nVenc === 1 ? " vencido" : " vencidos") : "") + "</p></section><div class=\"contenido\">";
-    if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b></div></div>";
+    if (hayMontos) html += '<div class="cob-totales"><div class="tarjeta"><small>Cobrado en ' + MESES_L[Number(mes.slice(5)) - 1] + "</small><b>" + K.textoMonto(cobrado) + '</b></div><div class="tarjeta"><small>Por cobrar este mes</small><b>' + K.textoMonto(pendiente) + "</b>" +
+      (sinMonto ? '<small class="cob-sinmonto">Sin contar ' + sinMonto + (sinMonto === 1 ? " alumno" : " alumnos") + " sin monto</small>" : "") + "</div></div>";
     html += '<p class="ayuda" id="lineaCorreos" hidden>Pulso le manda un correo a cada alumno 5 días antes. Si se vence, te avisamos por correo.</p>';
     if (!datosPago() && !esMiembro()) html += '<a class="tarjeta aviso-card" href="#/ajustes/cobros" style="display:block"><h3>Agrega tus datos para pagar</h3><p>Cuenta, CLABE o «efectivo en el gimnasio». Se escriben una vez y tus alumnos los ven en su aviso de pago.</p></a>';
     var sinFecha = lista.filter(function (x) { return x.e.estado === "sin"; }).map(function (x) { return x.c; });
@@ -743,12 +775,14 @@
       html += '<div class="tarjeta cob-ficha"><div class="cob-cab"><div style="min-width:0"><div class="lbl">' + (e.estado === "inactivo" ? "Pausado" : "Próximo pago") + "</div><h3>" + esc(K.fechaLarga(e.proximo, hoy).replace(/^./, function (x) { return x.toUpperCase(); })) + "</h3><p>" +
         esc((e.monto ? K.textoMonto(e.monto) + " al mes" : "Sin monto") + " · desde el " + K.fechaMedia(c.cobro_inicio || e.proximo, hoy)) + "</p></div>" + chipEstado(e) + "</div>" +
         (e.estado === "por_confirmar" ? '<p class="cob-nota">' + esc(primerNombre(c)) + " avisó que ya pagó. Confírmalo cuando lo veas.</p>" : "") +
+        (e.pendientes > 1 ? '<p class="cob-nota mal">Debe ' + e.pendientes + " mensualidades: " + esc(K.pendientes(c, K.sumarDias(hoy, -1)).map(function (x) { return K.fechaCorta(x, hoy); }).join(", ")) +
+          (e.monto ? " (" + K.textoMonto(e.monto * e.pendientes) + ")" : "") + ". Cada «Pagado» registra una, empezando por la más antigua.</p>" : "") +
         (K.sinCorreo(c) ? '<p class="cob-nota gris">Sin correo: aún no tiene cuenta ni correo anotado.</p>' : "") +
         (e.estado === "inactivo" ? "" : '<div class="fila-btns" style="margin-top:14px"><button class="btn chico" id="kPagar">' + ico("check") + (e.estado === "por_confirmar" ? "Confirmar" : "Pagado") + '</button><button class="btn chico vidrio" id="kRecordar">' + ico("whatsapp") + "Recordatorio</button></div>") + "</div>";
     }
     if (pagos.length) html += '<div class="lbl grupo" style="margin-top:6px">Últimos pagos</div><div class="tarjeta sin-relleno"><div class="lista cob-hist">' + pagos.map(function (p, i) {
-      return '<div class="item"><span class="ico cob-ico">' + ico("check") + '</span><span class="txt"><div class="t1">Pagó el ' + esc(K.fechaCorta(p.pagado_el, hoy)) + '</div><div class="t2">Mensualidad del ' + esc(K.fechaCorta(p.periodo, hoy)) + (K.montoDe(p.monto == null ? {} : { cobro_monto: p.monto }) ? " · " + K.textoMonto(p.monto) : "") + "</div></span>" +
-        (i === 0 ? '<button class="btn chico vidrio" data-deshacer="' + p.id + '">Deshacer</button>' : "") + "</div>";
+      return '<div class="item"><span class="ico cob-ico">' + ico("check") + '</span><span class="txt"><div class="t1">Mensualidad del ' + esc(K.fechaCorta(p.periodo, hoy)) + '</div><div class="t2">Pagada el ' + esc(K.fechaCorta(p.pagado_el, hoy)) + (K.montoDe(p.monto == null ? {} : { cobro_monto: p.monto }) ? " · " + K.textoMonto(p.monto) : "") + "</div></span>" +
+        (i === 0 && K.deshacible(p, c) ? '<button class="btn chico vidrio" data-deshacer="' + p.id + '">Deshacer</button>' : "") + "</div>";
     }).join("") + "</div></div>";
     cont.innerHTML = html;
     var b;
@@ -756,12 +790,17 @@
     if ((b = UI.$("#kConfig"))) b.onclick = function () { hojaCobro(c); };
     if ((b = UI.$("#kRecordar"))) b.onclick = function () { window.open(K.enlaceWhatsApp(c, datosPago(), hoy), "_blank"); };
     var bp = UI.$("#kPagar");
-    if (bp) bp.onclick = async function () { bp.disabled = true; try { await marcarPagado(c); } catch (er) { UI.error(er); bp.disabled = false; } };
+    if (bp) bp.onclick = async function () { if (bp.disabled) return; bp.disabled = true; try { await marcarPagado(c); } catch (er) { UI.error(er); } bp.disabled = false; };
     var bd = cont.querySelector("[data-deshacer]");
     if (bd) bd.onclick = async function () {
       var p = pagos[0];
       if (!(await UI.confirmar("¿Deshacer este pago?", "Se borra del historial y su próximo pago regresa al " + K.fechaMedia(p.periodo, hoy) + ".", "Deshacer pago"))) return;
-      try { await DB.del("pagos", p.id); await DB.upd("clientes", c.id, { cobro_proximo: p.periodo }); UI.aviso("Pago deshecho"); A().recargar(); } catch (er) { UI.error(er); }
+      try {
+        // Otro profe del equipo pudo cambiar algo mientras tanto: se revisa con los datos de ahora
+        var g = await DB.uno("clientes", { id: c.id });
+        if (!g || !K.deshacible(p, g)) { UI.aviso("No se deshizo: su mensualidad cambió mientras tanto. Te muestro cómo quedó.", true); return A().recargar(); }
+        await DB.del("pagos", p.id); await DB.upd("clientes", c.id, { cobro_proximo: String(p.periodo).slice(0, 10) }); UI.aviso("Pago deshecho"); A().recargar();
+      } catch (er) { UI.error(er); }
     };
   }
 

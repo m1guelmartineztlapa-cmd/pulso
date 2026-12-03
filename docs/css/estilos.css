@@ -1043,3 +1043,10 @@ input.switch:checked::after{transform:translateX(20px)}
 .apoyo-sol .fila-btns .btn svg{width:18px;height:18px}
 .apoyo-sol .fila-btns{flex-wrap:wrap}
 .apoyo-sol .fila-btns .btn{flex:1 1 auto;min-width:0}
+
+/* ───────── Cobros: revisión 2026-12-03 (botones más fáciles de tocar y avisos de varios meses) ───────── */
+.cob-fila .btn.chico{height:40px;padding:0 16px}
+.cob-wa{width:40px;height:40px}
+.aviso-accion{padding:8px 6px;margin:-8px -4px -8px 4px}
+.cob-nota.mal{color:var(--malo)}
+.cob-totales small.cob-sinmonto{margin-top:4px;font-weight:500;font-size:12px;color:var(--tenue)}

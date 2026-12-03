@@ -88,10 +88,44 @@
     if (!f) return r;
     r.proximo = f; r.dias = diasEntre(hoyISO, f);
     if (c.pago_avisado) r.estado = "por_confirmar";
-    else if (r.dias < 0) r.estado = "vencido";
+    else if (r.dias < 0) {
+      r.estado = "vencido";
+      // Cuántas mensualidades ya vencieron sin pagar (hoy cuenta como por vencer, no como vencida)
+      var g = f, an = diaAncla(c) || partes(f).d; r.pendientes = 0;
+      while (g < hoyISO && r.pendientes < 120) { r.pendientes++; g = sumarMes(g, an); }
+    }
     else if (r.dias <= AVISO_DIAS) r.estado = "por_vencer";
     else r.estado = "al_corriente";
     return r;
+  }
+  /* Mensualidades sin pagar desde el próximo pago hasta hastaISO (incluida), en orden.
+     Cada «Pagado» cubre una sola; si debe varios meses, hay que registrar cada una. */
+  function pendientes(c, hastaISO) {
+    var e = estadoCobro(c, hastaISO), r = [];
+    if (!e.proximo || e.estado === "inactivo") return r;
+    var f = e.proximo, ancla = diaAncla(c) || partes(f).d;
+    while (f <= hastaISO && r.length < 120) { r.push(f); f = sumarMes(f, ancla); }
+    return r;
+  }
+  /* Lo que falta cobrarle hasta hastaISO (fin de mes): monto × mensualidades pendientes. Sin monto → 0 */
+  function porCobrarHasta(c, hastaISO) { var m = montoDe(c); return m ? m * pendientes(c, hastaISO).length : 0; }
+  /* «Deshacer» un pago solo tiene sentido si es el que dejó el próximo pago donde está ahora.
+     Si después se cambió la fecha de inicio o se reactivó al alumno, ya no se ofrece. */
+  function deshacible(pago, c) {
+    if (!pago || !c || !valida(pago.periodo) || !valida(c.cobro_proximo)) return false;
+    var per = pago.periodo.slice(0, 10), p = partes(per), ancla = diaAncla(c) || p.d;
+    if (valida(c.cobro_inicio) && per < c.cobro_inicio.slice(0, 10)) return false; // de antes de la fecha de inicio actual
+    if (p.d !== Math.min(ancla, diasDelMes(p.a, p.m))) return false;                // de otro día de cobro
+    return sumarMes(per, ancla) === c.cobro_proximo.slice(0, 10);
+  }
+  /* Monto escrito por el profe: «1200», «$1,200», «1 200», «650.50» y también «1.200» (punto de miles) */
+  function leerMonto(txt) {
+    var t = String(txt == null ? "" : txt).replace(/[$\s]/g, "");
+    if (t === "") return null;
+    if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    else t = t.replace(/,/g, "");
+    var n = Number(t);
+    return isFinite(n) && n >= 0 && /^\d+(\.\d+)?$/.test(t) ? n : NaN;
   }
   var ORDEN = { vencido: 0, por_confirmar: 1, por_vencer: 2, al_corriente: 3, sin: 4, inactivo: 5 };
   var NOMBRE = { vencido: "Vencido", por_confirmar: "Por confirmar", por_vencer: "Por vencer", al_corriente: "Al corriente", sin: "Sin fecha", inactivo: "Pausado" };
@@ -131,7 +165,7 @@
   function etiqueta(e) {
     if (e.estado === "vencido") return "Pago vencido";
     if (e.estado === "por_confirmar") return "Por confirmar";
-    if (e.estado === "por_vencer") return e.dias === 0 ? "Vence hoy" : "Vence en " + e.dias + " d";
+    if (e.estado === "por_vencer") return e.dias === 0 ? "Vence hoy" : e.dias === 1 ? "Vence mañana" : "Vence en " + e.dias + " días";
     return "";
   }
   /* Línea descriptiva: "Vence el 30 nov · $600" */
@@ -140,7 +174,12 @@
     if (e.estado === "sin") return "Sin fecha de cobro";
     if (e.estado === "inactivo") return "Pausado";
     if (e.estado === "por_confirmar") return "Avisó que ya pagó" + m;
-    if (e.estado === "vencido") return "Venció el " + fechaCorta(e.proximo, hoyISO) + (e.dias === -1 ? " (ayer)" : " (hace " + -e.dias + " días)") + m;
+    if (e.estado === "vencido") {
+      // Debe más de un mes: se dice cuántas y el total, para que cuadre con «Por cobrar»
+      var n = e.pendientes || 1;
+      if (n > 1) return "Debe " + n + " mensualidades desde el " + fechaCorta(e.proximo, hoyISO) + (e.monto ? " · " + textoMonto(e.monto * n) : "");
+      return "Venció el " + fechaCorta(e.proximo, hoyISO) + (e.dias === -1 ? " (ayer)" : " (hace " + -e.dias + " días)") + m;
+    }
     if (e.dias === 0) return "Vence hoy" + m;
     if (e.dias === 1) return "Vence mañana" + m;
     return "Vence el " + fechaCorta(e.proximo, hoyISO) + m;
@@ -153,7 +192,8 @@
     sumarMes: sumarMes, siguienteVencimiento: siguienteVencimiento, ultimoVencimiento: ultimoVencimiento, primerCobro: primerCobro, sumarDias: sumarDias, estadoCobro: estadoCobro, textoWhatsApp: textoWhatsApp,
     diasEntre: diasEntre, diaAncla: diaAncla, proximo: proximo, montoDe: montoDe, textoMonto: textoMonto,
     fechaLarga: fechaLarga, fechaMedia: fechaMedia, fechaCorta: fechaCorta, telWhatsApp: telWhatsApp, enlaceWhatsApp: enlaceWhatsApp,
-    etiqueta: etiqueta, detalle: detalle, sinCorreo: sinCorreo
+    etiqueta: etiqueta, detalle: detalle, sinCorreo: sinCorreo,
+    pendientes: pendientes, porCobrarHasta: porCobrarHasta, deshacible: deshacible, leerMonto: leerMonto
   };
   if (typeof module !== "undefined" && module.exports) module.exports = COBROS;
   if (raiz) raiz.COBROS = COBROS;

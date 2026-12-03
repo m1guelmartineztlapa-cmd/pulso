@@ -71,12 +71,60 @@ igual(C.textoWhatsApp(cli("2026-11-22"), "", HOY),
   "Hola Ana, tu mensualidad venció el 22 de noviembre. Cuando puedas, me confirmas tu pago. ¡Gracias!", "WhatsApp vencido sin monto ni datos");
 igual(C.textoWhatsApp(cli("2027-01-15", { cobro_monto: 600 }), "", "2026-12-12"),
   "Hola Ana, te recuerdo que tu mensualidad de $600 vence el viernes 15 de enero de 2027. ¡Gracias!", "WhatsApp con fecha del año siguiente");
-igual(C.etiqueta(C.estadoCobro(cli("2026-11-29"), HOY)), "Vence en 3 d", "etiqueta vence en 3 d");
+igual(C.etiqueta(C.estadoCobro(cli("2026-11-29"), HOY)), "Vence en 3 días", "etiqueta vence en 3 días");
 igual(C.etiqueta(C.estadoCobro(cli("2026-11-22"), HOY)), "Pago vencido", "etiqueta pago vencido");
 igual(C.etiqueta(C.estadoCobro(cli("2026-12-20"), HOY)), "", "al corriente no lleva etiqueta");
 igual(C.telWhatsApp("81 1234 5678"), "528112345678", "teléfono de 10 dígitos lleva 52");
 igual(C.sinCorreo({ user_id: null, email: "" }), true, "sin cuenta ni correo → sin correo");
 igual(C.sinCorreo({ user_id: "u1", email: "" }), false, "con cuenta → tiene correo");
+
+console.log("Pagos seguidos con «Pagado» (cada uno recorre el próximo un mes, anclado al día de inicio)");
+function pagarVarios(inicio, n) { var f = inicio, out = []; for (var i = 0; i < n; i++) { f = C.sumarMes(f, +inicio.slice(8)); out.push(f); } return out; }
+igual(pagarVarios("2026-01-31", 12), ["2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30", "2026-07-31", "2026-08-31", "2026-09-30", "2026-10-31", "2026-11-30", "2026-12-31", "2027-01-31"], "día 31: un año de pagos sin perder el 31");
+igual(pagarVarios("2026-01-30", 3), ["2026-02-28", "2026-03-30", "2026-04-30"], "día 30: febrero 28 y vuelve al 30");
+igual(pagarVarios("2027-12-29", 3), ["2028-01-29", "2028-02-29", "2028-03-29"], "día 29: cruce de año y febrero bisiesto");
+igual(pagarVarios("2026-12-29", 3), ["2027-01-29", "2027-02-28", "2027-03-29"], "día 29: febrero no bisiesto");
+igual(C.estadoCobro(cli("2026-11-26", { cobro_inicio: "2026-10-26" }), HOY).estado, "por_vencer", "pagar el mismo día que vence: antes de pagar está «por vencer»");
+igual(C.estadoCobro(cli(C.sumarMes("2026-11-26", 26), { cobro_inicio: "2026-10-26" }), HOY).estado, "al_corriente", "pagar el mismo día que vence: después queda al corriente (26 dic)");
+igual(C.diasEntre("2026-12-31", "2027-01-01"), 1, "31 dic → 1 ene es un día");
+igual(C.diasEntre("2026-04-04", "2026-04-06"), 2, "las fechas no dependen del horario de verano");
+
+console.log("Mensualidades pendientes y «Por cobrar» (hoy = 3 dic 2026)");
+var H3 = "2026-12-03", FIN = "2026-12-31";
+var sof = { nombre: "Sofía", activo: true, cobro_inicio: "2026-09-30", cobro_proximo: "2026-10-30", cobro_monto: 1200 };
+igual(C.estadoCobro(sof, H3).pendientes, 2, "venció el 30 oct y el 30 nov → debe 2");
+igual(C.pendientes(sof, FIN), ["2026-10-30", "2026-11-30", "2026-12-30"], "hasta fin de mes le tocan 3");
+igual(C.porCobrarHasta(sof, FIN), 3600, "por cobrar este mes: 3 × $1,200");
+igual(C.detalle(C.estadoCobro(sof, H3), H3), "Debe 2 mensualidades desde el 30 oct · $2,400", "texto cuando debe varias");
+igual(C.detalle(C.estadoCobro(cli("2026-11-22", { cobro_monto: 600 }), HOY), HOY), "Venció el 22 nov (hace 4 días) · $600", "texto cuando debe una");
+igual(C.pendientes(Object.assign({}, sof, { activo: false }), FIN), [], "pausado: no debe nada");
+igual(C.porCobrarHasta(Object.assign({}, sof, { cobro_monto: null }), FIN), 0, "sin monto: no suma");
+igual(C.pendientes({ activo: true, cobro_inicio: "2026-12-20", cobro_proximo: "2026-12-20" }, FIN), ["2026-12-20"], "empieza este mes: una");
+igual(C.pendientes({ activo: true, cobro_inicio: "2026-12-03", cobro_proximo: "2027-01-03" }, FIN), [], "ya pagó: nada este mes");
+igual(C.pendientes({ activo: true, cobro_inicio: "2026-01-31", cobro_proximo: "2026-11-30" }, FIN), ["2026-11-30", "2026-12-31"], "día 31: 30 nov y 31 dic");
+
+console.log("«Deshacer» (solo el pago que dejó el próximo donde está)");
+var cD = { cobro_inicio: "2026-01-31", cobro_proximo: "2026-12-31" };
+igual(C.deshacible({ periodo: "2026-11-30" }, cD), true, "el último pago (30 nov → 31 dic) se puede deshacer");
+igual(C.deshacible({ periodo: "2026-10-31" }, cD), false, "uno anterior no (ya hay otro después)");
+igual(C.deshacible({ periodo: "2026-11-30" }, { cobro_inicio: "2026-01-31", cobro_proximo: "2026-11-30" }), false, "después de deshacerlo, ya no se ofrece otra vez");
+igual(C.deshacible({ periodo: "2026-10-31" }, { cobro_inicio: "2026-01-31", cobro_proximo: "2026-11-30" }), true, "deshacer varios: ahora toca el de octubre");
+igual(C.deshacible({ periodo: "2026-11-30" }, { cobro_inicio: "2026-12-10", cobro_proximo: "2026-12-10" }), false, "se cambió la fecha de inicio (o se reactivó) → no se ofrece");
+igual(C.deshacible({ periodo: "2026-11-10" }, { cobro_inicio: "2026-12-10", cobro_proximo: "2026-12-10" }), false, "reactivado el mismo día del mes → el pago viejo no se ofrece");
+igual(C.deshacible({ periodo: "2026-12-03" }, { cobro_inicio: "2026-12-03", cobro_proximo: "2027-01-03" }), true, "«Ya pagó este mes» al configurar se puede deshacer");
+igual(C.deshacible({ periodo: "2027-01-15" }, { cobro_inicio: "2026-12-15", cobro_proximo: "2027-02-15" }), true, "cruce de año");
+
+console.log("Montos escritos por el profe");
+igual(C.leerMonto("1200"), 1200, "1200");
+igual(C.leerMonto("$1,200"), 1200, "$1,200");
+igual(C.leerMonto("1.200"), 1200, "1.200 (punto de miles) → 1200, no 1.2");
+igual(C.leerMonto("650.50"), 650.5, "650.50");
+igual(C.leerMonto("1 500"), 1500, "1 500");
+igual(C.leerMonto(""), null, "vacío → sin monto");
+igual(isNaN(C.leerMonto("seiscientos")), true, "texto → no es número");
+igual(C.textoMonto(1200), "$1,200", "$1,200");
+igual(C.textoMonto(1234567.5), "$1,234,567.50", "millones con centavos");
+igual(C.etiqueta(C.estadoCobro(cli("2026-11-27"), HOY)), "Vence mañana", "etiqueta vence mañana");
 
 console.log("\n" + ok + " pruebas bien, " + mal + " mal");
 process.exit(mal ? 1 : 0);
