@@ -309,7 +309,8 @@
     var LL = "pulso_en_curso_" + asigId;
     var est;
     try { est = JSON.parse(localStorage.getItem(LL)); } catch (e) { est = null; }
-    if (!est || est.rutina_id !== r.id) est = { rutina_id: r.id, inicio: Date.now(), v: {} };
+    // Un entreno empezado hace más de 36 h ya no se retoma (igual que en «Hoy»): se empieza de cero
+    if (!est || !est.v || est.rutina_id !== r.id || Date.now() - est.inicio > 36 * 3600000) est = { rutina_id: r.id, inicio: Date.now(), v: {} };
     function guardarLocal() { try { localStorage.setItem(LL, JSON.stringify(est)); } catch (e) {} }
 
     function anterior(ref) {
