@@ -174,13 +174,14 @@
       '<p class="apoyo-intro">Tu profe recibe tu solicitud y te escribe en privado para agendar. Solo ve tu nombre y lo que tú quieras escribir aquí.</p><div id="apoyoCuerpo"><div class="vacio" style="padding:12px">Cargando…</div></div>', function (h) {
       var cuerpo = h.querySelector("#apoyoCuerpo");
       function listo(txt) { cuerpo.innerHTML = '<p class="apoyo-listo">' + ico("check") + esc(txt) + '</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; }
-      if (A().suplanta) { cuerpo.innerHTML = '<p class="ayuda" style="margin:0 0 14px">Vista de administrador: así lo ve el alumno. Desde aquí no se envían solicitudes a su nombre.</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; return; }
       DB.sel("solicitudes_ayuda", { cliente_id: c.id, atendida: false }, { orden: "creado", desc: true, limite: 1 }).catch(function () { return []; }).then(function (ps) {
         if (ps.length) return listo("Ya lo pediste el " + UI.diaMes(ps[0].creado) + ". Tu profe te escribe pronto para agendar.");
         cuerpo.innerHTML = '<div class="form"><div class="campo"><label for="apoyoMsg">Si quieres, cuéntanos algo (opcional, puedes dejarlo en blanco)</label>' +
           '<textarea class="entrada" id="apoyoMsg" rows="3" maxlength="1000"></textarea></div><button class="btn" id="apoyoEnviar">Quiero platicar</button></div>';
         var b = cuerpo.querySelector("#apoyoEnviar");
         b.onclick = async function () {
+          // El admin ve la pantalla igual que el alumno, pero no envía solicitudes a su nombre
+          if (A().suplanta) return UI.aviso("Estás en la cuenta del alumno como admin: la solicitud solo la puede enviar él.", true);
           b.disabled = true;
           try {
             var m = cuerpo.querySelector("#apoyoMsg").value.trim();
@@ -625,7 +626,7 @@
       el.innerHTML = "<div><b>" + ses.length + "</b><small>Entrenos</small></div><div><b>" + (racha ? "🔥 " + racha : "0") + "</b><small>" + (racha === 1 ? "Semana seguida" : "Semanas seguidas") + "</small></div><div><b>" + delMes + "</b><small>Este mes</small></div>";
     }).catch(function () {});
     UI.$("#objetivo").onclick = function () {
-      var puede = A().esAdmin; // el admin (mantenimiento) lo puede corregir; el alumno lo ve completo
+      var puede = false; // lo define el entrenador; el admin lo ve igual que el alumno
       UI.hoja("Mi objetivo", '<div class="objetivo-hoja"><span class="rut-ico">' + ico("estrella") + "</span>" +
         (puede ? '<textarea class="entrada" id="objTxt" rows="4" placeholder="Ej. Bajar 5 kg y correr 5 km">' + esc(c.objetivo || "") + "</textarea>" :
           '<p class="obj-txt">' + (c.objetivo ? esc(c.objetivo) : "Tu entrenador todavía no define tu objetivo.") + "</p>") + "</div>" +

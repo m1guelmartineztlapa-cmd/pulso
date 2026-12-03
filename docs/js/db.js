@@ -271,6 +271,13 @@
         var m = est.tablas.equipo_miembros.find(function (x) { return x.user_id === a.p_user; });
         return m ? m.entrenador_id : null;
       },
+      admin_mi_equipo: function (a) {
+        if (!window.__adminDemo) return null;
+        var e = est.tablas.entrenadores.find(function (x) { return x.id === a.p_ent; }); if (!e) return null;
+        if (!e.codigo_equipo) { e.codigo_equipo = codigoNuevo(); guardar(); }
+        return { rol: "dueno", codigo: e.codigo_equipo, miembros: est.tablas.equipo_miembros.filter(function (x) { return x.entrenador_id === e.id; }).map(function (x) {
+          var me = est.tablas.entrenadores.find(function (y) { return y.id === x.user_id; }) || {}; return { user_id: x.user_id, nombre: me.nombre || "", email: correoDe(x.user_id) }; }) };
+      },
       salir_del_equipo: function () { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return x.user_id !== yo; }); guardar(); return null; },
       quitar_del_equipo: function (a) { var yo = est.usuario && est.usuario.id; est.tablas.equipo_miembros = est.tablas.equipo_miembros.filter(function (x) { return !(x.entrenador_id === yo && x.user_id === a.p_user); }); guardar(); return null; },
       nuevo_codigo_equipo: function () {

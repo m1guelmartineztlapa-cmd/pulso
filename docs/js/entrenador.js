@@ -1426,20 +1426,25 @@
   /* ───────── Equipo: varios profes con los mismos alumnos ───────── */
   function esMiembro() { return !!(A().equipo && A().equipo.rol === "miembro"); }
   // Sección «Equipo» de Ajustes. Solo aparece si ya se corrió supabase/equipo.sql (APP.equipoListo)
-  // y no cuando el admin está dentro de otra cuenta.
+  // El admin dentro de la cuenta la ve igual (con supabase/equipo-admin.sql), pero sus botones solo avisan.
   async function pintarEquipo() {
-    var g = UI.$("#grupoEquipo");
-    if (!g || !A().equipoListo || A().suplanta) return;
+    var g = UI.$("#grupoEquipo"), adm = !!A().suplanta;
+    if (!g || (!adm && !A().equipoListo)) return;
     var eq;
-    try { eq = await DB.rpc("mi_equipo", {}); } catch (er) { return; }
+    try {
+      if (adm) eq = esMiembro() ? A().equipo : await DB.rpc("admin_mi_equipo", { p_ent: A().ent.id });
+      else eq = await DB.rpc("mi_equipo", {});
+    } catch (er) { return; }
     g = UI.$("#grupoEquipo"); if (!g || !eq) return;
-    A().equipo = eq;
+    if (!adm) A().equipo = eq;
+    function soloAdmin() { if (adm) { UI.aviso("Estás en esta cuenta como admin: esto lo hace el profe desde su cuenta.", true); return true; } return false; }
     if (eq.rol === "miembro") {
       g.innerHTML = '<div class="lbl grupo">Equipo</div><div class="tarjeta form"><p>Eres parte del equipo de <b>' + esc(eq.nombre || eq.marca || "otro profe") +
         "</b>. Ves y manejas sus alumnos, rutinas, dietas y cobros con tu propia cuenta.</p>" +
         '<button class="btn vidrio" id="eqSalir">' + ico("salir") + "Salir del equipo</button></div>";
       g.hidden = false;
       UI.$("#eqSalir").onclick = async function () {
+        if (soloAdmin()) return;
         if (!(await UI.confirmar("¿Salir del equipo?", "Dejarás de ver los alumnos de " + (eq.nombre || eq.marca || "este equipo") + ". Para volver necesitas un enlace nuevo.", "Salir del equipo"))) return;
         try { await DB.rpc("salir_del_equipo", {}); await A().detectarRol(); A().ir(""); UI.aviso("Saliste del equipo. Ahora estás en tu cuenta."); } catch (er) { UI.error(er); }
       };
@@ -1457,11 +1462,13 @@
     g.hidden = false;
     UI.$("#eqInvitar").onclick = function () { hojaInvitarProfe(eq.codigo); };
     UI.$("#eqNuevo").onclick = async function () {
+      if (soloAdmin()) return;
       if (!(await UI.confirmar("¿Cambiar el enlace?", "El enlace que ya mandaste dejará de servir. Los profes que ya están en tu equipo siguen igual.", "Cambiar enlace"))) return;
       try { eq.codigo = await DB.rpc("nuevo_codigo_equipo", {}); UI.aviso("Listo: el enlace anterior ya no sirve ✓"); } catch (er) { UI.error(er); }
     };
     UI.$$("[data-quitar]", g).forEach(function (b) {
       b.onclick = async function () {
+        if (soloAdmin()) return;
         if (!(await UI.confirmar("¿Quitar a " + b.dataset.nombre + " del equipo?", "Dejará de ver tus alumnos. Sus cambios anteriores se quedan.", "Quitar"))) return;
         try { await DB.rpc("quitar_del_equipo", { p_user: b.dataset.quitar }); UI.aviso("Quitado del equipo ✓"); pintarEquipo(); } catch (er) { UI.error(er); }
       };
