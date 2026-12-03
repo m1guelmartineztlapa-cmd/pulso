@@ -153,7 +153,8 @@
         ". Toca para ver tu resumen completo.</p></div></div></a>";
     }
     // Apoyo psicológico: solo si el profe lo encendió (la columna existe solo con supabase/ayuda.sql)
-    var conAyuda = ent().ayuda_activa === true && !A().suplanta;
+    // También se muestra al admin dentro de la cuenta del alumno (para revisar), pero desde ahí no se envía.
+    var conAyuda = ent().ayuda_activa === true;
     // Discreto a propósito: una línea pequeña al final, para quien la necesite
     if (conAyuda) html += '<div class="apoyo-link"><button id="pedirAyuda" type="button">💬 ¿Días pesados? Platica con un psicólogo · 1.ª sesión gratis</button></div>';
     html += "</div>";
@@ -173,6 +174,7 @@
       '<p class="apoyo-intro">Tu profe recibe tu solicitud y te escribe en privado para agendar. Solo ve tu nombre y lo que tú quieras escribir aquí.</p><div id="apoyoCuerpo"><div class="vacio" style="padding:12px">Cargando…</div></div>', function (h) {
       var cuerpo = h.querySelector("#apoyoCuerpo");
       function listo(txt) { cuerpo.innerHTML = '<p class="apoyo-listo">' + ico("check") + esc(txt) + '</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; }
+      if (A().suplanta) { cuerpo.innerHTML = '<p class="ayuda" style="margin:0 0 14px">Vista de administrador: así lo ve el alumno. Desde aquí no se envían solicitudes a su nombre.</p><button class="btn vidrio" data-cerrar>Cerrar</button>'; return; }
       DB.sel("solicitudes_ayuda", { cliente_id: c.id, atendida: false }, { orden: "creado", desc: true, limite: 1 }).catch(function () { return []; }).then(function (ps) {
         if (ps.length) return listo("Ya lo pediste el " + UI.diaMes(ps[0].creado) + ". Tu profe te escribe pronto para agendar.");
         cuerpo.innerHTML = '<div class="form"><div class="campo"><label for="apoyoMsg">Si quieres, cuéntanos algo (opcional, puedes dejarlo en blanco)</label>' +
