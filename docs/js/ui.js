@@ -376,7 +376,9 @@
   UI.num = function (n) { var x = Number(n); return isFinite(x) ? (Math.round(x * 10) / 10).toString() : "–"; };
   UI.hace = function (iso) {
     if (!iso) return "Sin entrenar";
-    var dias = Math.floor((Date.now() - new Date(iso.length <= 10 ? iso + "T12:00:00" : iso).getTime()) / 864e5);
+    // Días de calendario (no horas): quien entrenó ayer es «ayer» también a las 9 de la mañana
+    var dia = iso.length <= 10 ? iso : window.DB.hoyISO(new Date(iso));
+    var dias = Math.round((new Date(window.DB.hoyISO() + "T12:00:00") - new Date(dia + "T12:00:00")) / 864e5);
     if (dias <= 0) return "Entrenó hoy";
     if (dias === 1) return "Entrenó ayer";
     return "Hace " + dias + " días";
