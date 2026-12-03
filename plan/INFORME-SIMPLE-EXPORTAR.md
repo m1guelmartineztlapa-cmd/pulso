@@ -50,6 +50,14 @@ Fecha: 2026-12-03 · Plan: `plan/PLAN-SIMPLE-EXPORTAR.md` · Prompt: `plan/PROMP
 - Qué pasa con «Tu nombre» cuando edita el miembro (ver decisiones).
 - Dónde va «¿Cómo te sientes?» y el panel «Cuerpo» (ver decisiones).
 
+## Extra (pedido de Miguel): «¿Cómo te sientes?» más claro y opcional
+Versión de caché `20261203k`. Sin SQL. No cambia cómo se guardan los valores (5 sigue siendo «bien») ni lo que ve Jorge (tarjeta «Cómo se sienten hoy» y la alerta «↓»).
+- **Escala clara (mejora #6 de `plan/INFORME-REVISION.md`):** debajo de las 5 caritas de cada pregunta salen sus dos extremos, por ejemplo «Mucho estrés … Nada de estrés», «Muchos antojos … Sin antojos», «Muy hinchado … Nada hinchado». Al elegir, debajo del nombre se lee el extremo («Nada de estrés») o «Mal / Regular / Bien». Una pregunta que invente el profe usa «Muy mal … Muy bien». La ayuda de arriba dice que 😣 es mal día y 😄 es buen día en todas.
+- **Opcional, sin presión:** ya no suma al globito de la pestaña Comida ni es un aro de «Tu día» (el día se completa sin él). Sigue como invitación en la lista: «¿Cómo te sientes? · Opcional · toma 1 minuto», con el título en gris en vez de estilo de pendiente. La tarjeta en Comida dice «Opcional · toca para calificar…».
+- **Responder solo algunas:** ya se podía. Comprobado: con solo «Energía» respondida se guarda `{"Energía": 5}`.
+- **Prueba en demo a 375×812:** se revisaron las 10 preguntas que trae la app (6 de base y 4 extra) más una inventada. Las etiquetas caben bajo las caritas (226 px). Los niveles 1, 3 y 5 de «Estrés» se leen «Mucho estrés», «Regular» y «Nada de estrés». El globito de Comida ya no sale y no hay errores en consola.
+- Archivos: `docs/js/alimentacion.js`, `docs/js/cliente.js` y estilos al final de `docs/css/estilos.css`.
+
 ## Sugerencias (fuera del plan)
 - Que la prueba `ayuda-sql.test.mjs` también corra `ajustes-equipo.sql` para revisar «Apoyo psicológico» cambiado por el miembro.
 - Actualizar las capturas del manual (`manual/img/`), que todavía muestran «Clientes».

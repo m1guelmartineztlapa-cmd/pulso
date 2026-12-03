@@ -15,7 +15,16 @@
   var INDICADORES_BASE = ["Energía", "Digestión", "Hinchazón", "Glucosa", "Hidratación", "Descanso"];
   var INDICADORES_EXTRA = ["Antojos", "Saciedad", "Ánimo", "Estrés"];
   var CARITAS = ["😣", "🙁", "😐", "🙂", "😄"];
-  var NIVEL = ["Muy bajo", "Bajo", "Regular", "Bien", "Excelente"];
+  /* Qué significa cada extremo de la escala (1 = 😣, 5 = 😄). En todas las preguntas 5 es «bien»:
+     en las que miden algo malo (hinchazón, antojos, estrés) 5 = «nada». Solo cambia lo que se lee, no el valor guardado. */
+  var EXTREMOS = {
+    "Energía": ["Sin energía", "Mucha energía"], "Digestión": ["Muy mala", "Muy buena"], "Hinchazón": ["Muy hinchado", "Nada hinchado"],
+    "Glucosa": ["Muy inestable", "Muy estable"], "Hidratación": ["Tomé poca agua", "Bien hidratado"], "Descanso": ["Dormí muy mal", "Dormí muy bien"],
+    "Antojos": ["Muchos antojos", "Sin antojos"], "Saciedad": ["Con mucha hambre", "Satisfecho"], "Ánimo": ["Muy bajo", "Muy bueno"], "Estrés": ["Mucho estrés", "Nada de estrés"]
+  };
+  function extremosDe(n) { return EXTREMOS[n] || ["Muy mal", "Muy bien"]; }
+  // Lo que se lee debajo del nombre al elegir: los extremos con sus palabras, el centro igual para todas
+  function nivelDe(n, v) { var x = extremosDe(n); return v === 1 ? x[0] : v === 5 ? x[1] : ["", "Mal", "Regular", "Bien"][v - 1]; }
   var PORCIONES = ["", "1 palma (proteína)", "2 puños (vegetales)", "1 puño (carbohidrato)", "1 pulgar (grasa)", "1 taza", "1 puñito"];
 
   /* ───────── Utilidades ───────── */
@@ -138,10 +147,12 @@
   /* ───────── "¿Cómo te sientes hoy?" (se llena a cualquier hora y se puede cambiar) ───────── */
   function hojaSentir(cli, plan, fecha, reg, alGuardar) {
     var inds = indicadoresDe(plan), val = Object.assign({}, (reg && reg.sentir) || {});
-    UI.hoja("¿Cómo te sientes hoy?", '<p class="ayuda" style="margin:-8px 0 12px">Califica del 1 al 5. Lo puedes llenar a cualquier hora y cambiarlo después.</p>' +
+    UI.hoja("¿Cómo te sientes hoy?", '<p class="ayuda" style="margin:-8px 0 12px">Opcional: responde solo las que quieras. 😣 es mal día y 😄 es buen día en todas. Lo puedes cambiar después.</p>' +
       '<div class="sentir">' + inds.map(function (n) {
-        return '<div class="sentir-fila"><div class="sentir-nom">' + esc(n) + '<small id="niv-' + esc(n) + '">' + (val[n] ? NIVEL[val[n] - 1] : "Sin calificar") + '</small></div><div class="sentir-caras" data-ind="' + esc(n) + '">' +
-          CARITAS.map(function (c, i) { return '<button type="button" data-v="' + (i + 1) + '" class="' + (val[n] === i + 1 ? "on" : "") + '" aria-label="' + esc(n) + " " + (i + 1) + '">' + c + "</button>"; }).join("") + "</div></div>";
+        var x = extremosDe(n);
+        return '<div class="sentir-fila"><div class="sentir-nom">' + esc(n) + '<small id="niv-' + esc(n) + '">' + (val[n] ? esc(nivelDe(n, val[n])) : "Sin calificar") + '</small></div><div class="sentir-escala"><div class="sentir-caras" data-ind="' + esc(n) + '">' +
+          CARITAS.map(function (c, i) { return '<button type="button" data-v="' + (i + 1) + '" class="' + (val[n] === i + 1 ? "on" : "") + '" aria-label="' + esc(n + ": " + nivelDe(n, i + 1)) + '">' + c + "</button>"; }).join("") + "</div>" +
+          '<div class="sentir-extremos"><span>' + esc(x[0]) + "</span><span>" + esc(x[1]) + "</span></div></div></div>";
       }).join("") + '</div><div class="campo" style="margin-top:12px"><label>Notas <span class="opc">opcional</span></label><textarea class="entrada" id="sNota" placeholder="Ej. Me sentí con más energía después del almuerzo.">' +
       esc((reg && reg.nota) || "") + '</textarea></div><button class="btn" id="sGuardar" style="margin-top:12px">' + ico("check") + "Guardar</button>", function (h, cerrar) {
       UI.$$(".sentir-caras", h).forEach(function (fila) {
@@ -149,7 +160,7 @@
           b.onclick = function () {
             var n = fila.dataset.ind, v = Number(b.dataset.v); val[n] = v;
             UI.$$("button", fila).forEach(function (x) { x.classList.toggle("on", x === b); });
-            var et = h.querySelector('[id="niv-' + n + '"]'); if (et) et.textContent = NIVEL[v - 1];
+            var et = h.querySelector('[id="niv-' + n + '"]'); if (et) et.textContent = nivelDe(n, v);
           };
         });
       });
@@ -201,7 +212,7 @@
     var sentir = (reg && reg.sentir) || {}, inds = indicadoresDe(plan), hechos = inds.filter(function (n) { return sentir[n]; });
     html += '<button class="tarjeta sentir-tarjeta" id="abrirSentir"><div class="promo"><span class="avatar" style="background:var(--brand);font-size:22px">' + (hechos.length ? CARITAS[Math.round(hechos.reduce(function (t, n) { return t + sentir[n]; }, 0) / hechos.length) - 1] : "🙂") +
       '</span><div style="text-align:left"><h3>¿Cómo te sientes ' + (fecha === hoy ? "hoy" : "ese día") + "?</h3><p>" +
-      (hechos.length ? hechos.map(function (n) { return esc(n) + " " + CARITAS[sentir[n] - 1]; }).join(" · ") : "Toca para calificar tu energía, digestión y más. Toma 1 minuto.") + "</p></div></div></button>";
+      (hechos.length ? hechos.map(function (n) { return esc(n) + " " + CARITAS[sentir[n] - 1]; }).join(" · ") : "Opcional · toca para calificar tu energía, digestión y más.") + "</p></div></div></button>";
     if (!plan) {
       html += '<div class="tarjeta vacio-grande"><span class="vg-ico">🥗</span><h3>Aún no tienes plan de alimentación</h3><p>Cuando tu entrenador te asigne uno, aquí verás tus comidas de cada día con sus recetas. Mientras, puedes registrar cómo te sientes.</p></div></div>';
       app().innerHTML = html; enlazarComun(); return;
@@ -260,7 +271,8 @@
       var todas = comidas.length && UI.$$(".comida.registrada").length === comidas.length;
       if (todas && !pintarEstados.festejo) { pintarEstados.festejo = true; if (UI.confeti) UI.confeti(); UI.aviso("¡Registraste todas tus comidas! 🎉"); }
       if (!todas) pintarEstados.festejo = false;
-      if (fecha === hoy && UI.badge) UI.badge("comida", Math.max(0, comidas.length - UI.$$(".comida.registrada").length) + (reg && reg.sentir && Object.keys(reg.sentir).length ? 0 : 1));
+      // «¿Cómo te sientes?» es opcional: el globito solo cuenta comidas
+      if (fecha === hoy && UI.badge) UI.badge("comida", Math.max(0, comidas.length - UI.$$(".comida.registrada").length));
     }
     pintarEstados.festejo = comidas.length > 0 && comidas.every(function (c, i) { return (estados[claveComida(c, i)] || {}).estado; });
     UI.$$(".checklist input").forEach(function (inp) {
