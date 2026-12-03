@@ -40,6 +40,7 @@ Roles: `entrenador`, `cliente` (alumno) y `admin` (Miguel; puede entrar a cualqu
 ## Reglas
 - **SQL siempre repetible:** `if not exists`, `drop policy if exists` antes de `create policy`, `on conflict do nothing`, todo entre `begin; … commit;`. Para cambiar las columnas que devuelve una función (por ejemplo `mi_cliente()`): `drop function` + `create function`, **conservando todos los campos y el `grant`**; si sale mal, los alumnos no pueden entrar.
 - **La app no debe romperse si Miguel aún no corrió un SQL nuevo:** atrapar el error y ocultar la sección (patrón `DB.cobrosListos()`).
+- **Ojo:** `equipo.sql` reemplaza `recordatorios_del_dia()` (filtro `correos_auto`). Si se vuelve a correr `recordatorios.sql`, hay que correr `equipo.sql` después.
 - **Ojo:** volver a correr `esquema.sql` completo borra **todas** las políticas `p_*` (incluidas las de admin, `pagos` y `avisos_enviados`). Después hay que volver a correr los SQL añadidos.
 - **Nunca** usar ni pedir la llave secreta (service_role) de Supabase, ni poner en el repo correos reales, claves (`TOKEN` de los correos) o datos personales: el repo es público.
 - No cambiar la paleta ni el estilo. Imitar los componentes existentes: `tarjeta`, `lista` / `item`, `UI.hoja`, chips, `titulo-sec`, `aviso-card`.

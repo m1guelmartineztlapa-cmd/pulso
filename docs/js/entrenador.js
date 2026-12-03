@@ -1327,7 +1327,8 @@
         '<div class="item"><span class="ico">' + ico("puntos") + '</span><span class="txt"><div class="t1">Android</div><div class="t2" style="white-space:normal">En Chrome, abre el menú ⋮ y toca «Instalar app».</div></span></div></div>');
     };
     UI.$("#salir").onclick = function () { A().salir(); };
-    if (DB.modo === "supabase") DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
+    // Dentro de la cuenta de un profe, el admin la ve igual que él: sin el enlace al panel
+    if (DB.modo === "supabase" && !A().suplanta) DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
     pintarEquipo();
     if (miembro) return;
     var color = e.color;

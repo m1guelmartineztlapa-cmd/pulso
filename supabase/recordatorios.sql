@@ -2,6 +2,8 @@
 -- Requiere haber corrido antes supabase/pagos.sql (fase 1).
 -- Pegar entero en Supabase › SQL Editor › New query › Run. Se puede repetir sin error:
 -- la clave del programa se crea solo la primera vez y después se conserva.
+-- OJO: equipo.sql reemplaza recordatorios_del_dia() con el filtro del interruptor «Correos automáticos».
+-- Si vuelves a correr este archivo, corre equipo.sql otra vez después, o se ignorará ese interruptor.
 
 begin;
 
