@@ -1,7 +1,7 @@
 /* Pulso · funciona como app instalada. Red primero; si no hay conexión, usa la copia guardada. */
-var VERSION = "pulso-20261203k";
-var BASE = ["./", "index.html", "css/estilos.css?v=20261203k", "js/config.js?v=20261203k", "js/db.js?v=20261203k", "js/ui.js?v=20261203k", "js/cobros.js?v=20261203k",
-  "js/entrenador.js?v=20261203k", "js/cliente.js?v=20261203k", "js/alimentacion.js?v=20261203k", "js/app.js?v=20261203k", "js/pulido.js?v=20261203k", "datos/ejercicios.json", "datos/plantillas-alimentacion.json", "datos/recetario.json", "datos/plantillas-rutinas.json", "manifest.webmanifest", "iconos/icono-192.png", "iconos/icono-180.png"];
+var VERSION = "pulso-20261203l";
+var BASE = ["./", "index.html", "css/estilos.css?v=20261203l", "js/config.js?v=20261203l", "js/db.js?v=20261203l", "js/ui.js?v=20261203l", "js/cobros.js?v=20261203l",
+  "js/entrenador.js?v=20261203l", "js/cliente.js?v=20261203l", "js/alimentacion.js?v=20261203l", "js/app.js?v=20261203l", "js/pulido.js?v=20261203l", "datos/ejercicios.json", "datos/plantillas-alimentacion.json", "datos/recetario.json", "datos/plantillas-rutinas.json", "manifest.webmanifest", "iconos/icono-192.png", "iconos/icono-180.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(BASE); }).then(function () { return self.skipWaiting(); }));

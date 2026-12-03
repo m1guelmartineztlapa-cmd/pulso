@@ -171,8 +171,19 @@
     if (secR && !APP.seccion(secR)) { try { history.replaceState(null, "", "#/"); } catch (e) {} r = { nombre: "", params: [] }; }
     var vista = mapa[r.nombre] || mapa[""];
     window.scrollTo(0, 0);
-    try { await vista.apply(null, r.params); } catch (e) { UI.error(e); app.innerHTML = '<div class="vacio" style="padding-top:120px">Algo salió mal. <a href="#/" style="color:var(--brand-2)">Volver al inicio</a></div>'; }
+    try { await vista.apply(null, r.params); } catch (e) {
+      // Sin señal (pasa mucho en el gimnasio): mensaje claro y botón para volver a intentar
+      if (UI.sinRed(e)) {
+        app.innerHTML = bandaDemo() + '<div class="vacio sin-red"><span class="sin-red-ico">📶</span><h3>No hay conexión a internet</h3><p>Revisa tu señal o tu wifi y vuelve a intentar.</p>' +
+          '<button class="btn" id="reintentar">Volver a intentar</button></div>';
+        UI.$("#reintentar").onclick = function () { pintar(); };
+        return;
+      }
+      UI.error(e); app.innerHTML = '<div class="vacio" style="padding-top:120px">Algo salió mal. <a href="#/" style="color:var(--brand-2)">Volver al inicio</a></div>';
+    }
   }
+  // Si vuelve la señal mientras se ve el mensaje de «sin conexión», se recarga sola
+  window.addEventListener("online", function () { if (UI.$("#reintentar")) pintar(); });
   window.addEventListener("hashchange", pintar);
 
   /* ───────── Pantalla de entrada ───────── */
@@ -192,6 +203,7 @@
           '<div class="form"><button class="btn" data-demo="entrenador@demo">' + ico("rutinas") + 'Entrar como entrenador</button>' +
           '<button class="btn vidrio" data-demo="cliente@demo">' + ico("persona") + 'Entrar como alumno</button>' +
           '<button class="btn vidrio" data-demo="profe2@demo">' + ico("clientes") + 'Entrar como segundo profe</button>' +
+          '<button class="btn vidrio" data-demo="admin@demo">' + ico("ajustes") + 'Entrar como administrador</button>' +
           '<p class="nota-demo">Estás en el modo demo, con datos de ejemplo. Cuando se conecte la base de datos, aquí saldrá el inicio de sesión real.</p></div>'
           :
           '<div class="form"><div class="segmento"><button data-modo="cliente" class="' + (modo === "cliente" ? "on" : "") + '">Soy alumno</button>' +

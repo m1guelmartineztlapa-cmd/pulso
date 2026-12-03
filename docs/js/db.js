@@ -102,6 +102,7 @@
   var ENT = "00000000-0000-4000-8000-000000000001";
   var USR_CLI = "00000000-0000-4000-8000-000000000002";
   var ENT2 = "00000000-0000-4000-8000-000000000003"; // segundo profe de demo (cuenta vacía, para probar Equipo)
+  var ADM = "00000000-0000-4000-8000-000000000009";  // administrador de demo
   var TABLAS = ["entrenadores", "clientes", "ejercicios", "rutinas", "asignaciones", "sesiones", "medidas", "planes_alim", "asig_alim", "registro_alim", "pagos", "equipo_miembros", "solicitudes_ayuda"];
   function semillaEquipo(t) {
     var e = t.entrenadores.find(function (x) { return x.id === ENT; });
@@ -246,7 +247,9 @@
       if (sinEquipo()) filas.forEach(function (f) { CAMPOS_EQUIPO.forEach(function (k) { delete f[k]; }); });
       return filas;
     }
-    var USUARIOS = { "entrenador@demo": { id: ENT, email: "entrenador@demo" }, "cliente@demo": { id: USR_CLI, email: "cliente@demo" }, "profe2@demo": { id: ENT2, email: "profe2@demo" } };
+    var USUARIOS = { "entrenador@demo": { id: ENT, email: "entrenador@demo" }, "cliente@demo": { id: USR_CLI, email: "cliente@demo" }, "profe2@demo": { id: ENT2, email: "profe2@demo" }, "admin@demo": { id: ADM, email: "admin@demo" } };
+    // La cuenta «admin@demo» es el administrador del demo (como Miguel en la app real)
+    if (est.usuario && est.usuario.id === ADM) window.__adminDemo = true;
     function correoDe(id) { var u = Object.values(USUARIOS).find(function (x) { return x.id === id; }); return u ? u.email : ""; }
     function codigoNuevo() { return Math.random().toString(16).slice(2, 8) + Math.random().toString(16).slice(2, 8); }
     // Lo mismo que hacen las funciones de supabase/equipo.sql, con los mismos mensajes
@@ -300,12 +303,70 @@
         e.codigo_equipo = codigoNuevo(); guardar(); return e.codigo_equipo;
       }
     };
+    /* Panel de administrador en el demo: lo mismo que arma admin_resumen() (supabase/admin-v6.sql)
+       con los datos del demo. Las visitas a la app son de ejemplo, fijas (no al azar), de los últimos 14 días;
+       el profe demo sale «en línea». El administrador no cuenta, igual que en la app real. */
+    function resumenAdmin() {
+      var T = est.tablas, ahora = Date.now(), MIN = 60000, DIA = 864e5;
+      var ents = T.entrenadores.filter(function (e) { return e.id !== ADM; });
+      var entDe = function (id) { return T.entrenadores.find(function (e) { return e.id === id; }) || {}; };
+      var accesos = [];
+      function visitas(uid, ent, rol, quien, de, cada, base) {
+        for (var d = 0; d < 14; d++) {
+          if (d % cada) continue;
+          var enLinea = d === 0 && rol === "entrenador" && ent === ENT;
+          var dur = enLinea ? 12 : base + (d * 7) % 15;
+          var ini = enLinea ? ahora - dur * MIN : ahora - d * DIA - (2 + (d * 5) % 9) * 3600000;
+          accesos.push({ uid: uid, cuando: new Date(ini).toISOString(), fin: new Date(ini + dur * MIN).toISOString(), tipo: "acceso", ent: ent, rol: rol,
+            min: dur, en_linea: enLinea, quien: quien, de: de, detalle: (enLinea ? "En línea ahora · " : "") + "Usó la app " + dur + " min" });
+        }
+      }
+      ents.forEach(function (e) {
+        var tieneAlumnos = T.clientes.some(function (c) { return c.entrenador_id === e.id; });
+        visitas(e.id, e.id, "entrenador", e.nombre, e.marca || "", tieneAlumnos ? 1 : 5, tieneAlumnos ? 8 : 3);
+      });
+      T.clientes.forEach(function (c) { if (c.user_id) visitas(c.user_id, c.entrenador_id, "alumno", c.nombre, entDe(c.entrenador_id).marca || "", 2, 10); });
+      function deUid(uid) { return accesos.filter(function (a) { return a.uid === uid; }); }
+      function ultimo(uid) { return deUid(uid).reduce(function (m, a) { return a.fin > m ? a.fin : m; }, "") || null; }
+      function enLinea(uid) { return deUid(uid).some(function (a) { return a.en_linea; }); }
+      function min7(uid) { return deUid(uid).filter(function (a) { return ahora - new Date(a.cuando).getTime() < 7 * DIA; }).reduce(function (s, a) { return s + a.min; }, 0); }
+      var act = accesos.map(function (a) { var x = Object.assign({}, a); delete x.uid; return x; });
+      T.sesiones.forEach(function (s) {
+        if (!s.terminada) return; var c = T.clientes.find(function (x) { return x.id === s.cliente_id; }) || {};
+        act.push({ cuando: s.creado || s.fecha + "T12:00:00", tipo: "entreno", ent: s.entrenador_id, quien: c.nombre, de: entDe(s.entrenador_id).marca || "",
+          detalle: "Entrenó " + (s.rutina_nombre || "Rutina") + (s.calificacion ? " · ★" + s.calificacion : "") + (s.comentario ? " · “" + s.comentario + "”" : "") });
+      });
+      T.clientes.forEach(function (c) { var e = entDe(c.entrenador_id); act.push({ cuando: c.creado, tipo: "alumno", ent: e.id, quien: e.nombre, de: e.marca || "", detalle: "Agregó a " + c.nombre }); });
+      T.rutinas.forEach(function (r) { var e = entDe(r.entrenador_id); act.push({ cuando: r.actualizado || r.creado, tipo: "rutina", ent: e.id, quien: e.nombre, de: e.marca || "", detalle: "Creó la rutina " + r.nombre }); });
+      T.medidas.forEach(function (m) { var c = T.clientes.find(function (x) { return x.id === m.cliente_id; }) || {}; act.push({ cuando: m.creado, tipo: "medida", ent: m.entrenador_id, quien: c.nombre, de: entDe(m.entrenador_id).marca || "", detalle: "Medidas registradas" + (m.foto_path ? " (con foto)" : "") }); });
+      ents.forEach(function (e) { act.push({ cuando: e.creado, tipo: "registro", ent: e.id, quien: e.nombre, de: e.marca || "", detalle: "Creó su cuenta de entrenador" }); });
+      act.sort(function (a, b) { return String(b.cuando).localeCompare(String(a.cuando)); });
+      var alumnos = T.clientes.map(function (c) {
+        var e = entDe(c.entrenador_id);
+        return { id: c.id, ent: c.entrenador_id, nombre: c.nombre, entrenador: e.nombre, marca: e.marca, email: c.user_id ? correoDe(c.user_id) : null, foto_path: c.foto_path || null,
+          tiene_cuenta: !!c.user_id, activo: c.activo !== false, alta: c.creado, ultimo_acceso: c.user_id ? ultimo(c.user_id) : null, en_linea: c.user_id ? enLinea(c.user_id) : false,
+          min_7d: c.user_id ? min7(c.user_id) : 0, sesiones: T.sesiones.filter(function (s) { return s.cliente_id === c.id && s.terminada; }).length };
+      });
+      var entrenadores = ents.map(function (e) {
+        return { id: e.id, nombre: e.nombre, marca: e.marca, email: correoDe(e.id), logo_url: e.logo_url, color: e.color, alta: e.creado, ultimo_acceso: ultimo(e.id), en_linea: enLinea(e.id), min_7d: min7(e.id),
+          alumnos: T.clientes.filter(function (c) { return c.entrenador_id === e.id; }).length,
+          alumnos_con_cuenta: T.clientes.filter(function (c) { return c.entrenador_id === e.id && c.user_id; }).length,
+          rutinas: T.rutinas.filter(function (r) { return r.entrenador_id === e.id; }).length };
+      });
+      return {
+        totales: { entrenadores: ents.length, alumnos: T.clientes.length, alumnos_con_cuenta: T.clientes.filter(function (c) { return c.user_id; }).length,
+          rutinas: T.rutinas.length, sesiones: T.sesiones.filter(function (s) { return s.terminada; }).length,
+          en_linea: entrenadores.filter(function (e) { return e.en_linea; }).length + alumnos.filter(function (c) { return c.en_linea; }).length },
+        entrenadores: entrenadores, alumnos: alumnos, actividad: act
+      };
+    }
+
     var oyentes = [];
     function avisar(ev) { oyentes.forEach(function (fn) { fn(ev); }); }
     return {
       modo: "demo",
       usuario: async function () { return est.usuario; },
-      entrarComo: async function (quien) { est.usuario = USUARIOS[quien]; guardar(); avisar("SIGNED_IN"); return est.usuario; },
+      entrarComo: async function (quien) { est.usuario = USUARIOS[quien]; window.__adminDemo = quien === "admin@demo"; guardar(); avisar("SIGNED_IN"); return est.usuario; },
       registrar: async function (email) {
         var u = { id: uuid(), email: email }; USUARIOS[email] = u; est.usuario = u; guardar(); return { usuario: u, sesion: true };
       },
@@ -314,7 +375,7 @@
         if (!u) throw new Error("En el modo demo usa los botones de demo.");
         est.usuario = u; guardar(); return u;
       },
-      salir: async function () { est.usuario = null; guardar(); avisar("SIGNED_OUT"); },
+      salir: async function () { est.usuario = null; window.__adminDemo = false; guardar(); avisar("SIGNED_OUT"); },
       recuperar: async function () { throw new Error("No disponible en el modo demo."); },
       cambiarClave: async function () {},
       alCambiar: function (fn) { oyentes.push(fn); },
@@ -393,6 +454,10 @@
           var yo = est.usuario && est.tablas.clientes.find(function (x) { return x.user_id === est.usuario.id; });
           if (yo && yo.cobro_proximo) { yo.pago_avisado = new Date().toISOString(); guardar(); }
           return null;
+        }
+        if (nombre === "admin_resumen") {
+          if (!window.__adminDemo) throw new Error("permission denied for function admin_resumen");
+          return resumenAdmin();
         }
         if (EQUIPO[nombre]) {
           if (sinEquipo()) throw new Error("Could not find the function public." + nombre + " in the schema cache");

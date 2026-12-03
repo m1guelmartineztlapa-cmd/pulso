@@ -1056,3 +1056,10 @@ input.switch:checked::after{transform:translateX(20px)}
 .sentir-extremos{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;line-height:1.2;color:var(--suave)}
 .sentir-extremos span:last-child{text-align:right}
 .tarea.opcional:not(.ok) .t1{color:var(--suave);font-weight:500}
+
+/* ───────── Sin conexión a internet (2026-12-03) ───────── */
+.sin-red { padding: 110px 24px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.sin-red .sin-red-ico { font-size: 40px; opacity: .8; }
+.sin-red h3 { margin: 0; color: var(--texto, #fff); font-size: 19px; }
+.sin-red p { margin: 0 0 8px; }
+.sin-red .btn { max-width: 260px; }

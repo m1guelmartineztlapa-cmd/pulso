@@ -65,9 +65,15 @@
     var a = UI.$("#aviso"); a.innerHTML = '<span class="aviso-ico">' + (error ? "!" : "✓") + "</span><span>" + UI.esc(String(msg).replace(/\s*✓\s*$/, "")) + "</span>"; a.className = "aviso ver" + (error ? " error" : "");
     clearTimeout(tAviso); tAviso = setTimeout(function () { a.className = "aviso" + (error ? " error" : ""); }, 2600);
   };
+  // ¿El error es por falta de internet? (Chrome: «Failed to fetch», Firefox: «NetworkError», Safari: «Load failed»)
+  UI.sinRed = function (e) {
+    var m = (e && e.message) || String(e || "");
+    return navigator.onLine === false || /Failed to fetch|NetworkError|Load failed|Network request failed/i.test(m);
+  };
   UI.error = function (e) {
     console.error(e);
     var m = (e && e.message) || String(e);
+    if (UI.sinRed(e)) return UI.aviso("No hay conexión a internet. Revisa tu señal y vuelve a intentar.", true);
     if (/Invalid login/i.test(m)) m = "Correo o contraseña incorrectos.";
     else if (/already registered/i.test(m)) m = "Ese correo ya tiene cuenta. Entra con él.";
     else if (/Password should be/i.test(m)) m = "La contraseña debe tener al menos 6 caracteres.";

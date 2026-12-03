@@ -25,7 +25,7 @@ Roles: `entrenador`, `cliente` (alumno) y `admin` (Miguel; puede entrar a cualqu
 
 ## Probar
 - **Servidor local:** `python -m http.server 5178 --directory docs` (en segundo plano) y abrir `http://localhost:5178/?demo`. `preview_start pulso` no funciona porque `launch.json` está en `docs/.claude/`, no en la raíz.
-- **Modo demo:** `?demo` en la dirección; botones «Entrar como entrenador / cliente». Para cambiar de rol: `await APP.salir()`. «Reiniciar» en la banda amarilla vuelve a los datos semilla.
+- **Modo demo:** `?demo` en la dirección; botones «Entrar como entrenador / alumno / segundo profe / administrador» (el panel de admin del demo arma sus números con los datos del demo; las visitas son de ejemplo). Para cambiar de rol: `await APP.salir()`. «Reiniciar» en la banda amarilla vuelve a los datos semilla.
 - **Simular que falta el SQL de cobros:** `localStorage.setItem("pulso_simular_sin_pagos","1")` y recargar (la app debe ocultar lo de cobros sin errores).
 - **Antes de recargar tras un cambio:** borrar el service worker y las cachés, o pedir los archivos con `fetch(url, {cache:"reload"})`.
 - **Revisar a 375×812** (celular). El navegador de pruebas tiene «reducir movimiento» activo, así que no se ven animaciones.

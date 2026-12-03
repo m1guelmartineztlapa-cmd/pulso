@@ -33,8 +33,10 @@
   function minutos(r) {
     var s = 0;
     (r.bloques || []).forEach(function (b) { b.items.forEach(function (it) { var n = Number(it.series) || 1; s += n * (40 + (Number(it.descanso) || 60)); }); });
-    return Math.max(10, Math.round(s / 60 / 5) * 5);
+    return s ? Math.max(10, Math.round(s / 60 / 5) * 5) : 0; // 0 = rutina sin ejercicios
   }
+  // «4 ejercicios · ~35 min»; una rutina vacía dice «Sin ejercicios todavía»
+  function resumenRutina(r) { var n = contar(r); return n ? n + (n === 1 ? " ejercicio" : " ejercicios") + " · ~" + minutos(r) + " min" : "Sin ejercicios todavía"; }
   // Semanas seguidas con al menos un entrenamiento
   function rachaSemanas(ses) {
     var sem = {}; ses.forEach(function (s) { var d = new Date(s.fecha + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); sem[DB.hoyISO(d)] = 1; });
@@ -103,7 +105,7 @@
       html += '<a class="tarjeta entreno-hoy" href="#/progreso/cuerpo" style="display:block"><div class="lbl">Bienvenido</div><h2>Tu progreso</h2><p>Registra tus medidas y fotos para ver cómo avanzas.</p></a>';
     } else if (principal) {
       html += '<div class="tarjeta entreno-hoy"><div class="lbl">' + (hoy ? "Entrenamiento de hoy" : "Tu rutina") + "</div><h2>" + esc(principal.rutina.nombre) + "</h2><p>" +
-        (hechaHoy ? "✓ Ya entrenaste hoy. ¡Bien hecho!" : contar(principal.rutina) + " ejercicios · ~" + minutos(principal.rutina) + " min") + "</p>" +
+        (hechaHoy ? "✓ Ya entrenaste hoy. ¡Bien hecho!" : resumenRutina(principal.rutina)) + "</p>" +
         (function () {
           var its = []; (principal.rutina.bloques || []).forEach(function (b) { (b.items || []).forEach(function (it) { its.push(it); }); });
           if (!its.length) return "";
@@ -265,7 +267,7 @@
     }).join("") + "</div></div>";
     html += '<div class="titulo-sec"><h2>Mis rutinas</h2></div><div class="tarjeta sin-relleno"><div class="lista">' + (d.asig.length ? d.asig.map(function (a) {
       return '<a class="item" href="#/entrenar/' + a.id + '"><span class="ico cuadro">' + ico("rutinas") + '</span><span class="txt"><div class="t1">' + esc(a.rutina.nombre) +
-        '</div><div class="t2">' + esc(UI.diasTxt(a.dias)) + " · " + contar(a.rutina) + " ejercicios · ~" + minutos(a.rutina) + ' min</div></span><span class="chev">' + ico("der") + "</span></a>";
+        '</div><div class="t2">' + esc(UI.diasTxt(a.dias)) + " · " + resumenRutina(a.rutina) + '</div></span><span class="chev">' + ico("der") + "</span></a>";
     }).join("") : '<div class="vacio">' + ico("rutinas") + "Cuando tu entrenador te asigne rutinas, aparecerán aquí.</div>") + "</div></div>";
     html += '<div class="titulo-sec"><h2>Historial</h2></div><div class="tarjeta sin-relleno"><div class="lista">' +
       (d.ses.length ? d.ses.slice(0, 30).map(filaSesion).join("") : '<div class="vacio">Aquí verás tus entrenamientos terminados.</div>') + "</div></div></div>";
@@ -625,8 +627,10 @@
       fila("", ico("regla"), "Medidas y fotos", "", { href: "#/progreso/cuerpo" }) + "</div></div>" +
       '<div class="lbl grupo">App</div><div class="tarjeta sin-relleno"><div class="lista">' +
       fila("instalar", ico("compartir"), "Instalar en mi celular", "Para abrirla como app, sin navegador") + "</div></div>" +
-      '<div class="tarjeta sin-relleno"><div class="lista">' + fila("salir", ico("salir"), '<span style="color:var(--malo)">Cerrar sesión</span>', "", { sinFlecha: true }) + "</div></div></div>";
-    UI.$("#salir").onclick = function () { A().salir(); };
+      '<div class="tarjeta sin-relleno"><div class="lista">' + (A().suplanta ? fila("salir", ico("salir"), "Salir de la cuenta", "Regresas al panel de administrador", { sinFlecha: true }) :
+        fila("salir", ico("salir"), '<span style="color:var(--malo)">Cerrar sesión</span>', "", { sinFlecha: true })) + "</div></div></div>";
+    // El admin dentro de la cuenta de un alumno regresa a su panel; no cierra su propia sesión
+    UI.$("#salir").onclick = function () { if (A().suplanta) A().verComoEntrenador(false); else A().salir(); };
     if (conRut) DB.sel("sesiones", { cliente_id: c.id, terminada: true }, { orden: "fecha", desc: true }).then(function (ses) {
       var sem = {}; ses.forEach(function (s) { var d = new Date(s.fecha + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); sem[DB.hoyISO(d)] = 1; });
       var lun = new Date(); lun.setDate(lun.getDate() - ((lun.getDay() + 6) % 7)); var cur = new Date(lun), racha = 0;

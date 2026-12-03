@@ -40,9 +40,10 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) avisosInicio(); });
   window.addEventListener("hashchange", function () { setTimeout(avisosInicio, 0); });
 
+  // Foto o iniciales de quien está usando la app: el miembro del equipo ve las suyas, no las del dueño
   function avatarEnt() {
-    var e = A().ent;
-    return '<a class="avatar" href="#/ajustes" aria-label="Ajustes">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(e.nombre || e.marca))) + "</a>";
+    var y = A().yo, e = y || A().ent, txt = y ? (y.nombre || A().correo()) : (e.nombre || e.marca);
+    return '<a class="avatar" href="#/ajustes" aria-label="Ajustes">' + (e.logo_url ? '<img src="' + esc(e.logo_url) + '" alt="">' : esc(UI.iniciales(txt))) + "</a>";
   }
   function cabecera(buscar, extra) {
     return '<div class="barra-sup">' + avatarEnt() +
@@ -219,7 +220,7 @@
   function minutosRutina(r) {
     var s = 0;
     (r.bloques || []).forEach(function (b) { b.items.forEach(function (it) { var n = Number(it.series) || 1; s += n * (40 + (Number(it.descanso) || 60)); }); });
-    return Math.max(10, Math.round(s / 60 / 5) * 5);
+    return s ? Math.max(10, Math.round(s / 60 / 5) * 5) : 0; // 0 = rutina sin ejercicios
   }
   V.clientes = async function (q) {
     UI.tabbar(TABS, "clientes");
@@ -941,7 +942,7 @@
         var musc = Array.from(new Set((r.bloques || []).reduce(function (t, b) { return t.concat(b.items.map(function (it) { return it.musculo || it.m || ""; })); }, []).filter(Boolean))).slice(0, 3);
         return '<a class="tarjeta rut-card" href="#/rutina/' + r.id + '"><div class="rut-top"><span class="rut-ico">' + ico("pesa") + '</span><div style="flex:1;min-width:0"><h3>' + esc(r.nombre) + "</h3>" +
           (r.descripcion ? "<p>" + esc(r.descripcion) + "</p>" : "") + '</div><span class="chev">' + ico("der") + '</span></div><div class="cli-tags" style="margin-top:12px">' +
-          '<span class="tag">' + ne + " ejercicios</span>" + '<span class="tag">~' + minutosRutina(r) + " min</span>" + '<span class="tag t-entreno">' + ico("clientes") + nc + (nc === 1 ? " alumno" : " alumnos") + "</span>" +
+          '<span class="tag">' + ne + " ejercicios</span>" + (ne ? '<span class="tag">~' + minutosRutina(r) + " min</span>" : "") + '<span class="tag t-entreno">' + ico("clientes") + nc + (nc === 1 ? " alumno" : " alumnos") + "</span>" +
           musc.map(function (m) { return '<span class="tag">' + esc(m) + "</span>"; }).join("") + "</div></a>";
       }).join("") : '<div class="tarjeta"><div class="vacio">' + ico("rutinas") + (d.rutinas.length ? "Nada coincide." : "Aún no tienes rutinas. Crea la primera con el botón +.") + "</div></div>";
     }
@@ -1022,7 +1023,7 @@
         '<div style="display:flex;gap:8px">' + (iaActiva() ? '<button class="btn-redondo" id="ajustarIA" aria-label="Ajustar con IA" title="Ajustar con IA">' + ico("chispa") + "</button>" : "") + (r.id ? '<button class="btn-redondo" id="duplicar" aria-label="Duplicar">' + ico("duplicar") + '</button><button class="btn-redondo" id="borrar" aria-label="Eliminar">' + ico("basura") + "</button>" : "") +
         '</div></div><input class="titulo-pag" id="rNombre" value="' + esc(r.nombre) + '" placeholder="Nombre de la rutina" style="background:none;border:0;outline:0;width:100%;color:#fff">' +
         '<input id="rDesc" value="' + esc(r.descripcion || "") + '" placeholder="Descripción (opcional)" style="background:none;border:0;outline:0;width:100%;color:var(--suave);font-size:16px;margin-top:4px">' +
-        '<div class="cli-tags" style="margin-top:12px"><span class="tag t-entreno">' + ico("pesa") + nEj + (nEj === 1 ? " ejercicio" : " ejercicios") + '</span><span class="tag">' + nSer + ' series</span><span class="tag">~' + minutosRutina(r) + ' min</span><span class="tag">' + r.bloques.length + (r.bloques.length === 1 ? " bloque" : " bloques") + "</span></div></section>" +
+        '<div class="cli-tags" style="margin-top:12px"><span class="tag t-entreno">' + ico("pesa") + nEj + (nEj === 1 ? " ejercicio" : " ejercicios") + '</span><span class="tag">' + nSer + ' series</span>' + (nEj ? '<span class="tag">~' + minutosRutina(r) + " min</span>" : "") + '<span class="tag">' + r.bloques.length + (r.bloques.length === 1 ? " bloque" : " bloques") + "</span></div></section>" +
         '<div class="contenido" id="bloques">' + r.bloques.map(function (b, bi) {
           return '<div class="bloque" data-b="' + bi + '"><div class="bloque-cab"><span class="bloque-num">' + (bi + 1) + '</span><input data-bn value="' + esc(b.nombre) + '" placeholder="Nombre del bloque">' +
             (bi > 0 ? '<button class="mini" data-bacc="sube" aria-label="Subir bloque">' + ico("arriba") + "</button>" : "") + '<button class="mini" data-bacc="quita" aria-label="Quitar bloque">' + ico("basura") + "</button></div>" +
@@ -1415,13 +1416,14 @@
       '<div class="lbl grupo">Cuenta</div>' +
       '<div class="tarjeta sin-relleno" id="adminLink" hidden><div class="lista"><a class="item" href="#/admin"><span class="ico">' + ico("grafica") +
       '</span><span class="txt"><div class="t1">Panel de administrador</div><div class="t2">Quién usa Pulso y qué hace</div></span><span class="chev">' + ico("der") + "</span></a></div></div>" +
-      '<div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="salir"><span class="ico">' + ico("salir") + '</span><span class="txt"><div class="t1">Cerrar sesión</div><div class="t2">' +
-      esc(A().correo()) + "</div></span></div></div></div></div>";
+      '<div class="tarjeta sin-relleno"><div class="lista"><div class="item" id="salir"><span class="ico">' + ico("salir") + '</span><span class="txt"><div class="t1">' + (A().esAdmin ? "Salir de la cuenta" : "Cerrar sesión") + '</div><div class="t2">' +
+      (A().esAdmin ? "Regresas al panel de administrador" : esc(A().correo())) + "</div></span></div></div></div></div>";
     UI.$("#instalarApp").onclick = function () {
       UI.hoja("Instalar en tu celular", '<div class="lista" style="margin:0 -18px"><div class="item"><span class="ico">' + ico("compartir") + '</span><span class="txt"><div class="t1">iPhone</div><div class="t2" style="white-space:normal">En Safari, toca Compartir y luego «Agregar a pantalla de inicio».</div></span></div>' +
         '<div class="item"><span class="ico">' + ico("puntos") + '</span><span class="txt"><div class="t1">Android</div><div class="t2" style="white-space:normal">En Chrome, abre el menú ⋮ y toca «Instalar app».</div></span></div></div>');
     };
-    UI.$("#salir").onclick = function () { A().salir(); };
+    // El admin (dentro de una cuenta o viendo la app como entrenador) regresa a su panel; no cierra su propia sesión
+    UI.$("#salir").onclick = function () { if (A().esAdmin) A().verComoEntrenador(false); else A().salir(); };
     // Dentro de la cuenta de un profe, el admin la ve igual que él: sin el enlace al panel
     if (DB.modo === "supabase" && !A().suplanta) DB.rpc("es_admin", {}).then(function (si) { var l = UI.$("#adminLink"); if (si === true && l) l.hidden = false; }).catch(function () {});
     UI.$("#descargarDatos").onclick = hojaDescargar;
@@ -1776,7 +1778,8 @@
     return html;
   }
   async function datosAdmin() {
-    if (DB.modo === "demo" && window.__adminDemo) return window.__adminDemo;
+    // En pruebas se puede poner un resumen a mano en window.__adminDemo; si no, el demo arma uno con sus datos
+    if (DB.modo === "demo" && window.__adminDemo && window.__adminDemo.totales) return window.__adminDemo;
     return await DB.rpc("admin_resumen", {});
   }
   function sinAcceso() {

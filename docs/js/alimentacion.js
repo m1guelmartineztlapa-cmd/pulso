@@ -425,8 +425,9 @@
     app().innerHTML = UI.cargando();
     var r = await Promise.all([DB.sel("planes_alim", { entrenador_id: A().ent.id }, { orden: "actualizado", desc: true }), DB.sel("asig_alim", { entrenador_id: A().ent.id }), cargarPlantillas(), cargarRecetario()]);
     var planes = r[0], asig = r[1], pls = r[2], recetas = r[3], cat = "", q = "";
-    var avE = A().ent || {};
-    app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag"><a class="avatar" href="#/ajustes" aria-label="Ajustes">' + (avE.logo_url ? '<img src="' + esc(avE.logo_url) + '" alt="">' : esc(UI.iniciales(avE.nombre || avE.marca))) + "</a>" +
+    // El miembro del equipo ve su foto o sus iniciales, no las del dueño
+    var avY = A().yo, avE = avY || A().ent || {}, avT = avY ? (avY.nombre || A().correo()) : (avE.nombre || avE.marca);
+    app().innerHTML = A().bandaDemo() + '<section class="hero compacto"><div class="cab-pag"><a class="avatar" href="#/ajustes" aria-label="Ajustes">' + (avE.logo_url ? '<img src="' + esc(avE.logo_url) + '" alt="">' : esc(UI.iniciales(avT))) + "</a>" +
       '<div class="cab-txt"><small>' + recetas.length + " recetas · " + planes.length + (planes.length === 1 ? " plan" : " planes") + '</small><h1>Nutrición</h1></div><a class="btn-redondo" href="#/dieta/nueva" aria-label="Nuevo plan">' + ico("mas") + '</a></div><div class="segmento" id="segD" style="margin-top:16px">' +
       SEGS.map(function (s) { return '<button data-s="' + s.id + '">' + s.txt + "</button>"; }).join("") + '</div></section><div class="contenido" id="contD"></div>';
     var cont = UI.$("#contD");
